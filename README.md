@@ -2,7 +2,7 @@
 
 Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
 
-**Release status** — Local checks passed for the core workflows and both frontends. The full backend build is blocked on an uncached mail library. MySQL, SMTP and browser-to-database flows have not been verified. No deployment is confirmed.
+**Release status** — Three core backend tests, two proxy tests and both frontend builds passed. Both SQL scripts passed a MySQL 8.0.42 smoke test with networking disabled. The test checked the default ticket status on a fresh schema and preserved a sample ticket through an upgrade of a minimal legacy schema. The full build still needs the Spring Mail dependency. Application startup against MySQL, SMTP and browser-to-database flows remain unverified.
 
 ## Repository and runtime
 
