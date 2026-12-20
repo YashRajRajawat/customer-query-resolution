@@ -18,7 +18,19 @@ public class Tickets {
     @Column(name = "ticket_id")
     private String ticketId;
 
+    @Column(length = 4000)
     private String query;
+
+    @Version
+    private Long version;
+    private Long assignedAdminId;
+    @Column(length = 4000)
+    private String resolution;
+
+    public Long getAssignedAdminId() { return assignedAdminId; }
+    public void setAssignedAdminId(Long value) { assignedAdminId = value; }
+    public String getResolution() { return resolution; }
+    public void setResolution(String value) { resolution = value; }
 
     @Enumerated(EnumType.STRING)
     @ColumnDefault("'OPEN'")

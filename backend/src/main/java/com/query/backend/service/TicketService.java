@@ -1,54 +1,79 @@
 package com.query.backend.service;
 
+import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 import com.query.backend.dto.QueryRequest;
-import com.query.backend.entity.Customers;
-import com.query.backend.entity.TicketStatus;
-import com.query.backend.entity.Tickets;
-import com.query.backend.repository.CustomerRepository;
-import com.query.backend.repository.TicketRepository;
+import com.query.backend.entity.*;
+import com.query.backend.repository.*;
 
 @Service
 public class TicketService {
-    
-    private final CustomerRepository customerRepository;
-    private final TicketRepository ticketRepository;
+    private final CustomerRepository customers;
+    private final TicketRepository tickets;
+    private final ApplicationEventPublisher events;
 
-    public TicketService(CustomerRepository customerRepository,
-                         TicketRepository ticketRepository) {
-        this.customerRepository = customerRepository;
-        this.ticketRepository = ticketRepository;
+    public TicketService(CustomerRepository customers, TicketRepository tickets, ApplicationEventPublisher events) {
+        this.customers = customers;
+        this.tickets = tickets;
+        this.events = events;
     }
 
+    @Transactional
     public String createTicket(QueryRequest request) {
-        Customers customer = customerRepository
-            .findByEmail(request.getEmail())
-            .orElseGet(() -> {
-                Customers newCustomer = new Customers();
-                newCustomer.setName(request.getName());
-                newCustomer.setEmail(request.getEmail());
-                newCustomer.setContact(request.getContact());
-                return customerRepository.save(newCustomer);
-            });
-
+        if (!Input.email(request.getEmail()) || !Input.text(request.getName(), 100)
+                || !Input.text(request.getContact(), 40) || !Input.text(request.getQuery(), 4000)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        Customers customer = customers.findByEmail(request.getEmail()).orElseGet(() -> {
+            Customers created = new Customers();
+            created.setName(request.getName());
+            created.setEmail(request.getEmail());
+            created.setContact(request.getContact());
+            return customers.save(created);
+        });
         Tickets ticket = new Tickets();
+        ticket.setTicketId("TCK-" + UUID.randomUUID());
         ticket.setQuery(request.getQuery());
         ticket.setStatus(TicketStatus.OPEN);
         ticket.setCustomer(customer);
+        tickets.save(ticket);
+        events.publishEvent(new TicketNotice(customer.getEmail(), ticket.getTicketId(), false));
+        return ticket.getTicketId();
+    }
 
-        Tickets savedTicket = ticketRepository.save(ticket);
+    public record Tracking(TicketStatus status, String resolution) {}
 
-        String date = java.time.LocalDate.now()
-                .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+    public Tracking track(String id, String email) {
+        // Old sequential IDs are guessable. Keep them admin-only.
+        if (!Input.email(email) || id == null || !id.matches("TCK-[a-f0-9-]{36}")) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        Tickets ticket = tickets.findByTicketId(id)
+            .filter(t -> email.equalsIgnoreCase(t.getCustomer().getEmail()))
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return new Tracking(ticket.getStatus(), ticket.getResolution());
+    }
 
-        String ticket_id = "TCK-" + date + "-" +
-                String.format("%04d", savedTicket.getId());
-        
-        savedTicket.setTicketId(ticket_id);
-
-        ticketRepository.save(savedTicket);
-
-        return ticket_id;
+    @Transactional
+    public void update(String id, Long adminId, boolean close, String resolution) {
+        Tickets ticket = tickets.findByTicketId(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (ticket.getStatus() == TicketStatus.CLOSED ||
+                (ticket.getAssignedAdminId() != null && !adminId.equals(ticket.getAssignedAdminId()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        if (close && !Input.text(resolution, 4000)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        ticket.setAssignedAdminId(adminId);
+        ticket.setStatus(close ? TicketStatus.CLOSED : TicketStatus.IN_PROGRESS);
+        if (close) {
+            ticket.setResolution(resolution.trim());
+            events.publishEvent(new TicketNotice(ticket.getCustomer().getEmail(), id, true));
+        }
     }
 }

@@ -1,54 +1,45 @@
 package com.query.backend.controller;
 
+import java.security.Principal;
 import java.util.List;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import com.query.backend.entity.TicketStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 import com.query.backend.entity.Tickets;
-
 import com.query.backend.repository.TicketRepository;
+import com.query.backend.service.TicketService;
 
 @RestController
 @RequestMapping("/api/admin/tickets")
-@CrossOrigin("*")
 public class TicketController {
+    private final TicketRepository tickets;
+    private final TicketService service;
 
-    @Autowired
-    private TicketRepository ticketRepository;
+    public TicketController(TicketRepository tickets, TicketService service) {
+        this.tickets = tickets;
+        this.service = service;
+    }
 
     @GetMapping
     public List<Tickets> sendTickets() {
-        return ticketRepository.findAll();
+        return tickets.findAll();
     }
 
     @GetMapping("/{ticketId}")
     public Tickets getTicketById(@PathVariable String ticketId) {
-
-        Tickets ticket = ticketRepository.findByTicketId(ticketId)
-                .orElseThrow(() -> new RuntimeException("Ticket not found"));
-
-        if (ticket.getStatus() == TicketStatus.OPEN) {
-            ticket.setStatus(TicketStatus.IN_PROGRESS);
-            ticketRepository.save(ticket);
-        }
-
-        return ticket;
+        return tickets.findByTicketId(ticketId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    @PostMapping("/{ticketId}/claim")
+    public void claim(@PathVariable String ticketId, Principal admin) {
+        service.update(ticketId, Long.valueOf(admin.getName()), false, null);
+    }
+
+    public record Resolution(String message) {}
+
     @PostMapping("/{ticketId}/resolve")
-    public void resolveTicket(@PathVariable String ticketId) {
-
-        Tickets ticket = ticketRepository.findByTicketId(ticketId)
-                .orElseThrow(() -> new RuntimeException("Ticket not found"));
-
-        ticket.setStatus(TicketStatus.CLOSED);
-        ticketRepository.save(ticket);
+    public void resolve(@PathVariable String ticketId, Principal admin, @RequestBody Resolution body) {
+        service.update(ticketId, Long.valueOf(admin.getName()), true, body.message());
     }
 }
