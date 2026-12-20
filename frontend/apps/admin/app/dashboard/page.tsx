@@ -3,37 +3,21 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { adminRequest, type Ticket } from "../api";
+
 export default function Dashboard() {
   const router = useRouter();
 
-  const [tickets, setTickets] = useState<any[]>([]);
+  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    const isLoggedIn = localStorage.getItem("isAdminLoggedIn");
-
-    if (!isLoggedIn) {
-      router.push("/admin/login");
-    }
-  }, []);
-
-  const getTickets = async () => {
-    try {
-      const res = await fetch('http://localhost:8080/api/admin/tickets');
-
-      const data = await res.json();
-
-      setTickets(data);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  useEffect(() => {
-    getTickets();
+    adminRequest("tickets").then(response => response.json())
+      .then(setTickets).catch(error => setError(error.message));
   }, []);
 
   const handleView = (ticketId: string) => {
-    router.push(`/admin/dashboard/tickets/${ticketId}`);
+    router.push(`/dashboard/tickets/${ticketId}`);
   }
 
   return (
@@ -51,7 +35,7 @@ export default function Dashboard() {
           </span>
         </div>
 
-        {/* Table */}
+        {error && <p role="alert">{error}</p>}
         <div className="overflow-hidden rounded-xl border border-gray-200">
           <div className="max-h-[65vh] overflow-y-auto">
           <table className="w-full text-sm">

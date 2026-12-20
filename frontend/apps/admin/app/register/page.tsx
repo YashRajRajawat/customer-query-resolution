@@ -1,8 +1,6 @@
 'use client';
 
 import { useState } from "react";
-import Link from 'next/link';
-import { redirect } from "next/navigation";
 
 export default function Register() {
   const [formData, setFormData] = useState({
@@ -12,24 +10,24 @@ export default function Register() {
     password: "",
     confirmPassword: ""
   });
-  
-  const handleChange = (e: any) => {
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value
     });
   };
 
-  const handleSubmit = async (e: any) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    
+
     if (formData.password !== formData.confirmPassword) {
       alert("Passwords do not match");
       return;
     }
 
      try {
-      const res = await fetch("http://localhost:8080/api/admin/register", {
+      const res = await fetch("/api/admin/register", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -37,6 +35,10 @@ export default function Register() {
         body: JSON.stringify(formData)
       });
 
+      if (res.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
       if (res.status === 400) {
         const data = await res.text();
         alert(data);
@@ -44,7 +46,7 @@ export default function Register() {
       }
 
       if (res.ok) {
-        alert("Registration successful! Please log in.");
+        alert("Admin created.");
         setFormData({ name: "", email: "", contact: "", password: "", confirmPassword: "" });
       } else {
         alert("Error submitting details");
@@ -58,7 +60,7 @@ export default function Register() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-100">
       <div className="w-full max-w-md bg-white p-8 rounded-2xl shadow-lg">
-        
+
         <h2 className="text-2xl font-bold text-center mb-6">
           Admin Sign Up
         </h2>
@@ -100,7 +102,7 @@ export default function Register() {
             </label>
             <input
               name="email"
-              type="email" 
+              type="email"
               value={formData.email}
               onChange={handleChange}
               placeholder="Enter your email"
@@ -114,7 +116,7 @@ export default function Register() {
             </label>
             <input
               name="password"
-              type="password" 
+              type="password"
               value={formData.password}
               onChange={handleChange}
               placeholder="Enter your password"
@@ -137,12 +139,12 @@ export default function Register() {
           </div>
 
           <div className="flex items-center justify-between">
-            <a href="/admin/login" className="text-sm text-gray-600 hover:underline">
-              Already have an account? Sign in
+            <a href="/dashboard" className="text-sm text-gray-600 hover:underline">
+              Back to dashboard
             </a>
           </div>
 
-          <button 
+          <button
             type="submit"
             className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition duration-200"
           >

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { useState } from "react";
@@ -13,18 +12,18 @@ export default function Login() {
     password: ""
   });
 
-  const handleChange = (e: any) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value
     });
   };
 
-  const handleSubmit = async (e: any) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
      try {
-      const res = await fetch("http://localhost:8080/api/admin/login", {
+      const res = await fetch("/api/admin/login", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -32,17 +31,14 @@ export default function Login() {
         body: JSON.stringify(formData)
       });
 
-      if (res.status === 400) {
+      if (res.status === 401) {
         const data = await res.text();
         alert(data);
         return;
       }
 
       if (res.ok) {
-        alert("Login successful!");
-        // store login state
-        localStorage.setItem("isAdminLoggedIn", "true");
-        router.push("/admin/dashboard");
+        router.replace("/dashboard");
       } else {
         alert("Error submitting details");
       }
@@ -55,7 +51,7 @@ export default function Login() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-100">
       <div className="w-full max-w-md bg-white p-8 rounded-2xl shadow-lg">
-        
+
         <h2 className="text-2xl font-bold text-center mb-6">
           Admin Login
         </h2>
@@ -69,7 +65,7 @@ export default function Login() {
             <input
               name="email"
               type="email"
-              value={formData.email} 
+              value={formData.email}
               onChange={handleChange}
               placeholder="Enter your email"
               className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
@@ -84,35 +80,13 @@ export default function Login() {
               name="password"
               type="password"
               value={formData.password}
-              onChange={handleChange} 
+              onChange={handleChange}
               placeholder="Enter your password"
               className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
 
-          <div className="flex items-center justify-between">
-            <div className="flex items-center">
-              <label className="flex items-center text-sm text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  name="remember"
-                  className="h-4 w-4 text-blue-600 border-gray-300 rounded"
-                />
-                <span className="ml-2">Remember me</span>
-              </label>
-            </div>
-            <a href="#" className="text-sm text-blue-600 hover:underline">
-              Forgot password?
-            </a>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <a href="/admin/register" className="text-sm text-gray-600 hover:underline">
-              Don't have an account? Sign up
-            </a>
-          </div>
-
-          <button 
+          <button
             type="submit"
             className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition duration-200"
           >

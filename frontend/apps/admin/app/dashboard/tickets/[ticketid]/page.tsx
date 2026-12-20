@@ -1,48 +1,35 @@
 'use client';
 
-import * as React from 'react'
-import { use, useEffect } from 'react';
+import { use, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { adminRequest, type Ticket } from "../../../api";
 
-export default function TicketPage({ params }){
-
+export default function TicketPage({ params }: { params: Promise<{ ticketid: string }> }) {
   const router = useRouter();
-
-  const { ticketid } = React.use(params) as { ticketid: string }; 
-
-  const [ticketDetails, setTicketDetails] = React.useState<any>(null);
-
-  const getTicketDetails = async () => {
-    try {
-      const res = await fetch(`http://localhost:8080/api/admin/tickets/${ticketid}`);
-      const data = await res.json();
-      setTicketDetails(data);
-    } catch (err) {
-      console.error(err);
-    }
-  };
+  const { ticketid } = use(params);
+  const path = "tickets/" + encodeURIComponent(ticketid);
+  const [ticketDetails, setTicketDetails] = useState<Ticket | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    getTicketDetails();
-  }, []);
+    adminRequest(path).then(r => r.json()).then(setTicketDetails)
+      .catch(e => setError(e.message));
+  }, [path]);
 
-  const handleResolve = async () => {
+  async function update(action: "claim" | "resolve") {
+    setBusy(true);
+    setError("");
     try {
-      const res = await fetch(`http://localhost:8080/api/admin/tickets/${ticketid}/resolve`, {
-        method: "POST"
-      });
-      if (res.ok) {
-        alert("Ticket marked as resolved!");
-        getTicketDetails(); // Refresh details to show updated status
-      } else {
-        alert("Error resolving ticket");
-      }
-    } catch (err) {
-      console.error(err);
-      alert("Server error");
+      await adminRequest(path + "/" + action, { message });
+      setTicketDetails(await (await adminRequest(path)).json());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Update failed");
+    } finally {
+      setBusy(false);
     }
-  };
-
+  }
 
   return (
     <div className="min-h-screen bg-gray-100 p-8">
@@ -113,10 +100,22 @@ export default function TicketPage({ params }){
           </div>
 
         </div>
-        {/* Action Buttons */}
-        <button className="mt-6 px-5 py-2 bg-black text-white rounded-lg hover:bg-gray-700" onClick={handleResolve}>
-          Mark as Resolved
-        </button>
+        {error && <p role="alert" className="text-red-700">{error}</p>}
+        {ticketDetails && <div className="mt-6 space-y-4">
+          <p>Assigned admin · {ticketDetails.assignedAdminId ?? "Unassigned"}</p>
+          {ticketDetails.status === "OPEN" && <button disabled={busy} onClick={() => update("claim")}
+            className="border rounded p-2">Assign to me</button>}
+          {ticketDetails.status === "CLOSED"
+            ? <p className="whitespace-pre-wrap">{ticketDetails.resolution || "Closed without a message"}</p>
+            : <>
+              <label className="block">Customer resolution
+                <textarea className="block border p-2 w-full" maxLength={4000} value={message}
+                  onChange={event => setMessage(event.target.value)} />
+              </label>
+              <button disabled={busy || !message.trim()} onClick={() => update("resolve")}
+                className="bg-black text-white rounded p-3 disabled:opacity-50">Resolve ticket</button>
+            </>}
+        </div>}
       </div>
     </div>
   );
