@@ -4,8 +4,8 @@
 
 ## 1. Validate the release candidate
 
-- Preserve the current feature branch changes for review. Check for sensitive data before committing. Rotate any previously tracked database passwords and review repository history with the owner.
-- Approve Maven dependency resolution for Spring Boot Starter Mail 4.0.5 and its transitive dependencies. Run the full test and package commands in the [README](README.md). Confirm TicketMailerTests passes using its fake sender. Never publish a core-only build.
+- Check the release diff for sensitive data. Rotate any previously tracked database passwords and review repository history with the owner.
+- Run the full Maven verification in the [README](README.md) with the isolated database test enabled. Confirm all five tests pass, including TicketMailerTests with its fake sender. Never publish a core-only build.
 - Build both Next apps from separate lockfiles on a clean runner. Verify dependency advisories before release. Record the exact revision and immutable artifact versions.
 
 ## 2. Rehearse database changes

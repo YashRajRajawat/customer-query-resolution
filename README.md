@@ -2,7 +2,9 @@
 
 Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
 
-**Release status** — Three core backend tests, two proxy tests and both frontend builds passed. Both SQL scripts passed a MySQL 8.0.42 smoke test with networking disabled. The test checked the default ticket status on a fresh schema and preserved a sample ticket through an upgrade of a minimal legacy schema. The full build still needs the Spring Mail dependency. Application startup against MySQL, SMTP and browser-to-database flows remain unverified.
+**Local verification** — All five backend tests and both proxy tests passed. Both frontends passed lint, TypeScript and production builds. A local HTTP smoke test exercised submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
+
+The mail test used a fake sender and simulated delivery failure. The HTTP checks used a test client that forwarded the session cookie explicitly. Browser cookie behavior over HTTPS, SMTP provider delivery and migration of an actual installation still need staging verification.
 
 ## Repository and runtime
 
@@ -42,7 +44,9 @@ Inject secrets through the hosting environment. Do not commit credentials or put
 
 For a new checkout, dependency downloads require network access. After approval, use `npm ci` separately in each app, and resolve Maven dependencies with the normal build. The Maven wrapper can download Maven itself.
 
-From `backend`, run `mvn test` and `mvn package` for the full build, then `java -jar target/backend-0.0.1-SNAPSHOT.jar` with the environment configured. The application context test requires `RUN_DB_TESTS=true` and an isolated test database. It disables mail. Leave the flag unset for unit tests.
+From `backend`, run `mvn verify` to test and package, then `java -jar target/backend-0.0.1-SNAPSHOT.jar` with the environment configured. Leave `RUN_DB_TESTS` unset to skip the MySQL integration test.
+
+To include the HTTP integration test, create a disposable MySQL database named `support_test` and apply `backend/db/fresh.sql`. Point the datasource variables at that schema, supply a fresh test JWT key and set `RUN_DB_TESTS=true` for the Maven process. The test binds to loopback on a random port, disables mail, inserts synthetic records and deletes them after the workflow. Use a test account with SELECT, INSERT, UPDATE and DELETE on this schema only.
 
 For an offline core check with cached dependencies, run the following from `backend`.
 

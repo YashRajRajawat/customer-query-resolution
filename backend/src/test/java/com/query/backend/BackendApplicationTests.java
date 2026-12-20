@@ -1,14 +1,77 @@
 package com.query.backend;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.UUID;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.TestExecutionListeners;
+import org.springframework.test.context.support.DependencyInjectionTestExecutionListener;
+import tools.jackson.databind.json.JsonMapper;
 
-@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "RUN_DB_TESTS", matches = "true")
-@SpringBootTest(properties = "app.mail-enabled=false")
+@EnabledIfEnvironmentVariable(named = "RUN_DB_TESTS", matches = "true")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"app.mail-enabled=false", "server.address=127.0.0.1"})
+@TestExecutionListeners(DependencyInjectionTestExecutionListener.class)
 class BackendApplicationTests {
+    @LocalServerPort int port;
+    @Autowired JdbcTemplate database;
+    @Autowired BCryptPasswordEncoder passwords;
 
-	@Test
-	void contextLoads() {
-	}
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final JsonMapper json = new JsonMapper();
 
+    private String request(String path, String body, String token, int expected) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/" + path));
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        if (body != null) builder.header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        var result = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(expected, result.statusCode(), path);
+        return result.body();
+    }
+
+    @Test void resolveAndTrackTicket() throws Exception {
+        assertEquals("support_test", database.queryForObject("SELECT DATABASE()", String.class));
+        String email = UUID.randomUUID() + "@example.invalid";
+        String password = UUID.randomUUID().toString();
+        database.update("INSERT INTO admins(name,email,password) VALUES(?,?,?)",
+                "Test admin", email, passwords.encode(password));
+        try {
+            String credentials = json.writeValueAsString(java.util.Map.of("email", email, "password", password));
+            request("admin/tickets", null, null, 401);
+            String token = request("admin/login", credentials, null, 200);
+            String created = request("query", """
+                    {"name":"Customer","email":"%s","contact":"1234567890","query":"Sample"}
+                    """.formatted(email), null, 200);
+            String id = json.readTree(created).get("ticketId").asString();
+            String path = "admin/tickets/" + id;
+            assertEquals("OPEN", json.readTree(request(path, null, token, 200)).get("status").asString());
+            request(path + "/claim", "{}", token, 200);
+            assertEquals("IN_PROGRESS", json.readTree(request(path, null, token, 200)).get("status").asString());
+            String message = json.writeValueAsString(java.util.Map.of("message", "Resolved"));
+            request(path + "/resolve", message, token, 200);
+            request(path + "/resolve", message, token, 409);
+            String lookup = json.writeValueAsString(java.util.Map.of("ticketId", id, "email", email));
+            request("query/status", lookup.replace(email, "other@example.invalid"), null, 404);
+            var result = json.readTree(request("query/status", lookup, null, 200));
+            assertEquals("CLOSED", result.get("status").asString());
+            assertEquals("Resolved", result.get("resolution").asString());
+            assertEquals(2, result.size());
+        } finally {
+            database.update("DELETE FROM tickets WHERE customer_id IN (SELECT id FROM customers WHERE email=?)", email);
+            database.update("DELETE FROM customers WHERE email=?", email);
+            database.update("DELETE FROM admins WHERE email=?", email);
+        }
+    }
 }
