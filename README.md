@@ -1,0 +1,84 @@
+# Customer Query Resolution
+
+Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
+
+**Release status** — Local checks passed for the core workflows and both frontends. The full backend build is blocked on an uncached mail library. MySQL, SMTP and browser-to-database flows have not been verified. No deployment is confirmed.
+
+## Repository and runtime
+
+| Location | Purpose | Requirements |
+| --- | --- | --- |
+| `backend` | Spring Boot 4.0.5, JPA, Spring Security, JJWT 0.12.6 | JDK 25 for Maven and runtime. Tested with Maven 3.9.12. Wrapper targets 3.9.14. |
+| `backend/db` | Manual SQL scripts | Target MySQL 8 with InnoDB and utf8mb4. Validate against the actual server before rollout. |
+| `frontend/apps/web` | Customer site on port 3000 | Next.js 16.2.2, React 19.2.4, npm |
+| `frontend/apps/admin` | Admin site on port 3001 | Same versions, separate lockfile |
+
+Next requires Node >=20.9.0 per the lockfile. Local checks used Node 22.16.0. Both apps need a server runtime for their API routes. Exclude the legacy `frontend-old` directory from builds.
+
+## Configuration
+
+Inject secrets through the hosting environment. Do not commit credentials or put them in browser variables. Spring reads process environment variables. Each Next app can use its own ignored `.env.local` for development.
+
+| Scope | Variable | Value |
+| --- | --- | --- |
+| Backend | `SPRING_DATASOURCE_URL` | JDBC URL such as `jdbc:mysql://localhost:3306/customer_support_system`. Require verified TLS for remote connections. |
+| Backend | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Dedicated database account with only necessary application permissions |
+| Backend | `JWT_SECRET` | Base64 of at least 32 cryptographically random bytes, separate per environment and shared across replicas |
+| Backend | `SERVER_PORT` | Optional, Spring default 8080 |
+| Both Next servers | `API_BASE_URL` | Backend origin without trailing slash or /api, e.g. `http://localhost:8080` |
+| Admin Next server | `ADMIN_ORIGIN` | Exact browser origin without trailing slash, e.g. `http://localhost:3001`. Set explicitly behind a proxy. |
+| Backend | `MAIL_ENABLED` | Defaults to false. Enable only with a configured provider or isolated test sink. |
+| Backend when enabled | `SMTP_HOST`, `SMTP_PORT` | Authenticated STARTTLS endpoint. Default port 587. Implicit TLS on 465 is not configured. |
+| Backend when enabled | `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Provider credentials and verified sender address |
+
+## Database and first login
+
+1. Provision a separate test schema. Hibernate validates the schema on startup and will not create or update tables.
+2. For an empty schema, review and apply [fresh.sql](backend/db/fresh.sql). For an existing installation, compare table definitions and review [upgrade.sql](backend/db/upgrade.sql) on a restored copy first. Use one path only. Neither script runs automatically.
+3. Provision the first admin through a privileged database operator. Insert name, email, contact, creation time and a BCrypt hash in `admins.password`. Use a trusted offline encoder compatible with Spring BCrypt, cost 12, without an encoder prefix. Use a new password of at least 12 characters and at most 72 UTF-8 bytes. Never insert a plaintext password. Reset legacy accounts before exposure. Rotate any database credentials previously stored in Git.
+4. Sign in at `/login` on the admin site. Only an authenticated admin can create another account through `/register`. The page shell is public. The API enforces permissions.
+
+## Run and verify
+
+For a new checkout, dependency downloads require network access. After approval, use `npm ci` separately in each app, and resolve Maven dependencies with the normal build. The Maven wrapper can download Maven itself.
+
+From `backend`, run `mvn test` and `mvn package` for the full build, then `java -jar target/backend-0.0.1-SNAPSHOT.jar` with the environment configured. The application context test requires `RUN_DB_TESTS=true` and an isolated test database. It disables mail. Leave the flag unset for unit tests.
+
+For an offline core check with cached dependencies, run the following from `backend`.
+
+```powershell
+mvn -o -B "-DcoreOnly" "-Dtest=AccessTests,WorkflowTests" test
+```
+
+This test profile excludes the mail adapter and its test and writes to `target/core-tests`. Never deploy its output. The normal Maven build includes Spring Mail even when delivery is disabled.
+
+In separate terminals run `npm run dev -- -p 3000` from web and `npm run dev -- -p 3001` from admin. Check each app from its own directory with the installed dependencies.
+
+```powershell
+node node_modules/typescript/bin/tsc --noEmit --incremental false
+node node_modules/eslint/bin/eslint.js app --no-cache
+npm run build -- --webpack
+```
+
+Run `node --test frontend/tests/proxy.test.cjs` from the repository root. It uses synthetic requests and fake upstream responses. For production use `npm start -- -p 3000` and `npm start -- -p 3001` behind HTTPS, or set the appropriate hosting ports.
+
+## API and behavior
+
+| Method and path | Access | Result |
+| --- | --- | --- |
+| POST /api/query | Public | Accepts name, email, contact and query. Returns ticketId. |
+| POST /api/query/status | Public | Requires new random ticketId and matching email. Returns status and resolution only. |
+| POST /api/admin/login | Public | Spring returns a signed JWT to the admin server. The browser receives an HttpOnly SameSite=Strict cookie, Secure in production. |
+| POST /api/admin/logout | Admin frontend only | Clears the cookie. An issued token expires after 30 minutes and has no revocation list. |
+| POST /api/admin/register | Admin | Creates a BCrypt-protected account. |
+| GET /api/admin/tickets and /api/admin/tickets/{id} | Admin | Lists tickets or reads details without changing status. |
+| POST /api/admin/tickets/{id}/claim | Admin | Assigns the caller and moves OPEN to IN_PROGRESS. |
+| POST /api/admin/tickets/{id}/resolve | Admin | Requires message. Closes an unassigned ticket or one owned by the caller. |
+
+The browser calls same-origin Next routes. Admin writes require matching Origin and JSON. Next forwards a Bearer token to Spring. Keep the backend private. There is no wildcard browser CORS policy.
+
+Customers should save the random ticket ID. Old sequential IDs remain admin-only. Tracking does not prove mailbox ownership. Avoid sensitive resolution content until stronger identity checks are in place. There is one resolution per ticket, no conversation thread, reassignment UI or password reset service.
+
+Mail is best effort after transaction commit on creation and closure. The message contains the ticket ID and instructions. SMTP runs synchronously and can delay responses. A delivery failure is logged without recipient or message content. There is no durable retry queue.
+
+See the [deployment plan](DEPLOYMENT.md) for remaining release checks and rollback.
