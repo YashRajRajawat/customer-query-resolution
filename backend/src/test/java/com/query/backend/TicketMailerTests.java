@@ -1,12 +1,27 @@
 package com.query.backend;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.query.backend.config.MailConfig;
 import com.query.backend.service.*;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mail.*;
 
 class TicketMailerTests {
+    @Test void stagingBlocksTicketMailEvenWhenEnabled() {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            var environment = new MockEnvironment().withProperty("app.mail-enabled", "true");
+            environment.setActiveProfiles("staging");
+            context.setEnvironment(environment);
+            context.register(MailConfig.class, TicketMailer.class);
+            context.refresh();
+            assertTrue(context.getBeansOfType(MailSender.class).isEmpty());
+            assertTrue(context.getBeansOfType(TicketMailer.class).isEmpty());
+        }
+    }
+
     @Test void deliveryAndFailure() {
         var sent = new ArrayList<SimpleMailMessage>();
         MailSender fake = new MailSender() {

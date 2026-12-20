@@ -2,7 +2,7 @@
 
 Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
 
-**Local verification** — All five backend tests and both proxy tests passed. Both frontends passed lint, TypeScript and production builds. A local HTTP smoke test exercised submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
+**Local verification** — Six backend tests, two proxy tests and three staging configuration tests passed. Both frontends passed lint, TypeScript and production builds. A local HTTP smoke test exercised submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
 
 The mail test used a fake sender and simulated delivery failure. The HTTP checks used a test client that forwarded the session cookie explicitly. Browser cookie behavior over HTTPS, SMTP provider delivery and migration of an actual installation still need staging verification.
 
@@ -18,6 +18,8 @@ The mail test used a fake sender and simulated delivery failure. The HTTP checks
 Next requires Node >=20.9.0 per the lockfile. Local checks used Node 22.16.0. Both apps need a server runtime for their API routes. Exclude the legacy `frontend-old` directory from builds.
 
 ## Configuration
+
+For [staging setup](staging/README.md), use the three service templates and activate the `staging` Spring profile. This profile disables ticket emails even if the mail flag is set.
 
 Inject secrets through the hosting environment. Do not commit credentials or put them in browser variables. Spring reads process environment variables. Each Next app can use its own ignored `.env.local` for development.
 

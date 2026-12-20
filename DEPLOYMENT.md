@@ -5,7 +5,7 @@
 ## 1. Validate the release candidate
 
 - Check the release diff for sensitive data. Rotate any previously tracked database passwords and review repository history with the owner.
-- Run the full Maven verification in the [README](README.md) with the isolated database test enabled. Confirm all five tests pass, including TicketMailerTests with its fake sender. Never publish a core-only build.
+- Run the full Maven verification in the [README](README.md) with the isolated database test enabled. Confirm all six tests pass, including TicketMailerTests with its fake sender. Never publish a core-only build.
 - Build both Next apps from separate lockfiles on a clean runner. Verify dependency advisories before release. Record the exact revision and immutable artifact versions.
 
 ## 2. Rehearse database changes
@@ -16,10 +16,12 @@
 
 ## 3. Configure staging
 
+Follow the [staging preparation guide](staging/README.md) first. The steps below require separate deployment approval.
+
 - Deploy the normal Java artifact to a private service reachable only by the Next servers. Inject the database settings and JWT signing key. Restrict database ingress, use encrypted connections and keep backups encrypted.
 - Run each Next server at its own HTTPS origin with API_BASE_URL set to the private backend. Set ADMIN_ORIGIN to the external admin origin. Preserve the browser Origin header. Disable shared caching for API responses.
 - Enforce request size limits and rate limits at the edge for login, query creation and tracking. Monitor authentication failures, API latency, 5xx responses, database capacity and mail failures. Redact tokens, cookies, query bodies and personal data.
-- Start with MAIL_ENABLED=false. For mail testing use only a controlled STARTTLS-capable capture service with synthetic recipients. Verify the two notifications, TLS failure handling and committed tickets after simulated delivery failure. Real delivery requires separate approval, verified sender configuration and provider limits.
+- Keep SPRING_PROFILES_ACTIVE=staging and MAIL_ENABLED=false. The staging profile excludes the ticket mailer. Use fake-sender tests here. Any future SMTP transport test needs a separate isolated test environment with capture-only delivery. Real delivery requires separate approval and verified sender configuration.
 
 ## 4. Acceptance checks
 

@@ -1,2 +1,6 @@
 /.vscode
 /frontend-old
+.env
+.env.*
+*.env
+!*.env.example
