@@ -1,55 +1,58 @@
 package com.query.backend.service;
 
-import java.util.Optional;
-
+import java.nio.charset.StandardCharsets;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
-
-import com.query.backend.dto.LoginRequest;
-import com.query.backend.dto.RegistrationRequest;
+import com.query.backend.dto.*;
 import com.query.backend.entity.Admins;
 import com.query.backend.repository.AdminRepository;
 
 @Service
 public class AdminService {
+    private final AdminRepository admins;
+    private final BCryptPasswordEncoder encoder;
+    private final AdminTokens tokens;
+    private final String dummy;
 
-    private final AdminRepository adminRepository;
-
-    public AdminService(AdminRepository adminRepository) {
-        this.adminRepository = adminRepository;
+    public AdminService(AdminRepository admins, BCryptPasswordEncoder encoder, AdminTokens tokens) {
+        this.admins = admins;
+        this.encoder = encoder;
+        this.tokens = tokens;
+        dummy = encoder.encode(java.util.UUID.randomUUID().toString());
     }
-    
+
     public ResponseEntity<String> register(RegistrationRequest request) {
-        if (adminRepository.findByEmail(request.getEmail()).isPresent()) {
+        String password = request.getPassword();
+        if (!Input.email(request.getEmail()) || !Input.text(request.getName(), 100)
+                || !Input.text(request.getContact(), 40) || !validPassword(password)
+                || !password.equals(request.getConfirmPassword())) {
+            return ResponseEntity.badRequest().body("Check fields and matching passwords (12 characters minimum, 72 bytes maximum).");
+        }
+        if (admins.findByEmail(request.getEmail()).isPresent()) {
             return ResponseEntity.badRequest().body("Email is already registered");
         }
-
-        if (!request.getPassword().equals(request.getConfirmPassword())) {
-            return ResponseEntity.badRequest().body("Password and Confirm Password do not match");
-        }
-
         Admins admin = new Admins();
         admin.setName(request.getName());
         admin.setContact(request.getContact());
         admin.setEmail(request.getEmail());
-        admin.setPassword(request.getPassword());
-        adminRepository.save(admin);
+        admin.setPassword(encoder.encode(password));
+        admins.save(admin);
         return ResponseEntity.ok("Admin registered successfully");
     }
 
+    private boolean validPassword(String value) {
+        return value != null && !value.isBlank() && value.length() >= 12
+            && value.getBytes(StandardCharsets.UTF_8).length <= 72;
+    }
+
     public ResponseEntity<String> login(LoginRequest request) {
-        Optional<Admins> adminOpt = adminRepository.findByEmail(request.getEmail());
-
-        if (adminOpt.isEmpty()) {
-            return ResponseEntity.badRequest().body("Invalid email or password");
+        if (Input.email(request.getEmail()) && validPassword(request.getPassword())) {
+            Admins admin = admins.findByEmail(request.getEmail()).orElse(null);
+            if (encoder.matches(request.getPassword(), admin == null ? dummy : admin.getPassword()) && admin != null) {
+                return ResponseEntity.ok(tokens.issue(admin.getId()));
+            }
         }
-
-        Admins admin = adminOpt.get();
-
-        if (!admin.getPassword().equals(request.getPassword())) {
-            return ResponseEntity.badRequest().body("Invalid email or password");
-        }
-
-        return ResponseEntity.ok("Admin login successful");
+        return ResponseEntity.status(401).body("Invalid email or password");
     }
 }
