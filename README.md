@@ -4,7 +4,9 @@ Customers submit a support request and check its status. Admins claim tickets an
 
 **Local verification** — Eight backend tests, three proxy tests and four staging configuration tests passed. Both frontends passed lint, TypeScript and production builds. A local HTTP smoke test exercised submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
 
-The owner reports that local browser testing against TiDB Cloud Starter passed before these hosting changes. The new Render profile was tested against disposable MySQL. The mail test used a fake sender and simulated delivery failure. The HTTP checks used a test client that forwarded the session cookie explicitly. Browser cookie behavior over HTTPS, SMTP provider delivery and migration of an actual installation still need staging verification.
+The Docker image also passed a local smoke test on an isolated network with MySQL 8.0, synthetic records, a 512 MiB memory limit and UID 10001. The test verified a custom port, health, proxy key enforcement, admin authentication, submission, assignment, resolution and status lookup. Mail was disabled. The Docker build skips the two database tests, which ran separately in the local Maven suite.
+
+The owner reports that local browser testing against TiDB Cloud Starter passed before these hosting changes. The mail test used a fake sender and simulated delivery failure. The HTTP checks used a test client that forwarded the session cookie explicitly. Browser cookie behavior over hosted HTTPS, provider connectivity and migration of an actual installation still need staging verification.
 
 ## Repository and runtime
 
