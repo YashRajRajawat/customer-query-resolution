@@ -21,6 +21,8 @@ const origin = "https://admin.example.invalid";
 process.env.ADMIN_ORIGIN = origin;
 process.env.API_BASE_URL = "https://api.example.invalid";
 process.env.NODE_ENV = "production";
+process.env.VERCEL = "1";
+process.env.API_PROXY_KEY = "synthetic-proxy-key";
 const admin = loadRoute("admin/app/api/admin/[...parts]/route.ts");
 const web = loadRoute("web/app/api/query/[[...parts]]/route.ts");
 const context = (...parts) => ({ params: Promise.resolve({ parts }) });
@@ -35,6 +37,7 @@ test("admin proxy protects writes and keeps the bearer token server-side", async
   assert.equal(upstream.mock.callCount(), 0);
   const login = await admin.POST(post(), context("login"));
   assert.deepEqual(await login.json(), { authenticated: true });
+  assert.equal(upstream.mock.calls[0].arguments[1].headers.get("X-Proxy-Key"), "synthetic-proxy-key");
   const cookie = login.headers.get("set-cookie");
   for (const flag of ["HttpOnly", "Secure", "SameSite=strict"]) assert.ok(cookie.includes(flag));
   const request = new admin.Request(origin, { headers: { cookie: cookie.split(";")[0] } });
@@ -49,7 +52,24 @@ test("public proxy only passes query creation and tracking", async t => {
   assert.equal((await web.POST(post(), context("admin"))).status, 404);
   await web.POST(post(), context());
   await web.POST(post(), context("status"));
+  assert.equal(upstream.mock.calls[0].arguments[1].headers.get("X-Proxy-Key"), "synthetic-proxy-key");
   assert.deepEqual(upstream.mock.calls.map(c => c.arguments[0]), [
     "https://api.example.invalid/api/query", "https://api.example.invalid/api/query/status"
   ]);
+});
+
+test("hosted proxies fail closed and never treat a cold-start page as a login", async t => {
+  const upstream = t.mock.method(globalThis, "fetch", async () =>
+    new Response("Loading", { headers: { "content-type": "text/html" } }));
+  delete process.env.API_PROXY_KEY;
+  try {
+    assert.equal((await web.POST(post(), context())).status, 503);
+    assert.equal((await admin.POST(post(), context("login"))).status, 503);
+    assert.equal(upstream.mock.callCount(), 0);
+  } finally {
+    process.env.API_PROXY_KEY = "synthetic-proxy-key";
+  }
+  const login = await admin.POST(post(), context("login"));
+  assert.equal(login.status, 503);
+  assert.equal(login.headers.has("set-cookie"), false);
 });

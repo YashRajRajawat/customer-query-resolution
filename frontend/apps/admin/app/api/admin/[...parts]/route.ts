@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ parts: string[] }> };
 const cookie = "support_admin";
+export const maxDuration = 120;
 
 async function proxy(request: NextRequest, context: Context) {
   const path = (await context.params).parts.join("/");
   const post = request.method === "POST";
+  if (process.env.VERCEL && !process.env.ADMIN_ORIGIN) return new Response(null, { status: 503 });
   if (post && (request.headers.get("origin") !== (process.env.ADMIN_ORIGIN || request.nextUrl.origin)
       || request.headers.get("content-type") !== "application/json")) {
     return new Response(null, { status: 403 });
@@ -21,13 +23,22 @@ async function proxy(request: NextRequest, context: Context) {
   const token = request.cookies.get(cookie)?.value;
   if (!token && path !== "login") return new Response(null, { status: 401 });
   const base = process.env.API_BASE_URL;
-  if (!base) return new Response(null, { status: 503 });
+  const key = process.env.API_PROXY_KEY;
+  if (!base || (process.env.VERCEL && !key) || (key && !base.startsWith("https://"))) {
+    return new Response(null, { status: 503 });
+  }
   const headers = new Headers({ "Content-Type": "application/json" });
+  if (key) headers.set("X-Proxy-Key", key);
   if (path !== "login") headers.set("Authorization", "Bearer " + token);
+  const body = post ? await request.text() : undefined;
+  if (body && body.length > 65536) return new Response(null, { status: 413 });
   const upstream = await fetch(base + "/api/admin/" + path, {
-    method: request.method, headers, body: post ? await request.text() : undefined,
-    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(20000)
-  });
+    method: request.method, headers, body,
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(100000)
+  }).catch(() => null);
+  if (!upstream || upstream.status >= 500 || upstream.headers.get("content-type")?.includes("text/html")) {
+    return new Response(null, { status: 503 });
+  }
   if (path === "login" && upstream.ok) {
     const response = NextResponse.json({ authenticated: true });
     response.cookies.set(cookie, await upstream.text(), {
