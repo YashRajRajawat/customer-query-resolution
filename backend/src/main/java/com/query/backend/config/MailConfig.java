@@ -10,7 +10,7 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.util.Assert;
 
 @Configuration
-@Profile("!staging")
+@Profile("!staging & !render")
 @ConditionalOnProperty(name = "app.mail-enabled", havingValue = "true")
 public class MailConfig {
     @Bean

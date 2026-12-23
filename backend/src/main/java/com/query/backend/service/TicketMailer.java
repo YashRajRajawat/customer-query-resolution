@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 @Component
-@Profile("!staging")
+@Profile("!staging & !render")
 @ConditionalOnProperty(name = "app.mail-enabled", havingValue = "true")
 public class TicketMailer {
     private static final Logger LOG = LoggerFactory.getLogger(TicketMailer.class);

@@ -16,14 +16,18 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.TestExecutionListeners;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.support.DependencyInjectionTestExecutionListener;
 import tools.jackson.databind.json.JsonMapper;
 
 @EnabledIfEnvironmentVariable(named = "RUN_DB_TESTS", matches = "true")
+@ActiveProfiles({"staging", "render"})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"app.mail-enabled=false", "server.address=127.0.0.1"})
+        properties = {"app.mail-enabled=false", "server.address=127.0.0.1",
+                "API_PROXY_KEY=" + BackendApplicationTests.TEST_KEY})
 @TestExecutionListeners(DependencyInjectionTestExecutionListener.class)
 class BackendApplicationTests {
+    static final String TEST_KEY = "synthetic-key-for-isolated-http-integration-tests";
     @LocalServerPort int port;
     @Autowired JdbcTemplate database;
     @Autowired BCryptPasswordEncoder passwords;
@@ -33,12 +37,26 @@ class BackendApplicationTests {
 
     private String request(String path, String body, String token, int expected) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/" + path));
+        builder.header("X-Proxy-Key", TEST_KEY);
         if (token != null) builder.header("Authorization", "Bearer " + token);
         if (body != null) builder.header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         var result = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(expected, result.statusCode(), path);
         return result.body();
+    }
+
+    @Test void publicHealthAndPrivateApi() throws Exception {
+        var base = "http://127.0.0.1:" + port;
+        var health = HttpRequest.newBuilder(URI.create(base + "/healthz")).build();
+        var result = client.send(health, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, result.statusCode());
+        assertEquals("ok", result.body());
+        var direct = HttpRequest.newBuilder(URI.create(base + "/api/query"))
+            .POST(HttpRequest.BodyPublishers.ofString("{}"));
+        assertEquals(403, client.send(direct.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+        direct.header("X-Proxy-Key", "incorrect");
+        assertEquals(403, client.send(direct.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
     }
 
     @Test void resolveAndTrackTicket() throws Exception {

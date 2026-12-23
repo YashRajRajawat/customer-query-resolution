@@ -10,10 +10,12 @@ import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mail.*;
 
 class TicketMailerTests {
-    @Test void stagingBlocksTicketMailEvenWhenEnabled() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"staging", "render"})
+    void hostedProfilesBlockTicketMailEvenWhenEnabled(String profile) {
         try (var context = new AnnotationConfigApplicationContext()) {
             var environment = new MockEnvironment().withProperty("app.mail-enabled", "true");
-            environment.setActiveProfiles("staging");
+            environment.setActiveProfiles(profile);
             context.setEnvironment(environment);
             context.register(MailConfig.class, TicketMailer.class);
             context.refresh();
