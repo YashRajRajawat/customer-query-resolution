@@ -4,7 +4,7 @@ This directory contains templates and an offline checker. No infrastructure is c
 
 ## 1. Prepare a separate MySQL database
 
-Use a MySQL 8 instance isolated from customer data. The templates use the schema name `support_staging` and runtime username `support_app`. The automated integration test uses a different, disposable schema called `support_test`.
+The existing TiDB Cloud Starter database uses MySQL compatibility mode. Keep its current tables and first admin. Skip creation steps for an existing schema. For a new installation, use a separate database isolated from customer data. The templates use the schema name `support_staging` and runtime username `support_app`. The automated integration test uses a different, disposable schema called `support_test`.
 
 1. Record the provider's database DNS name, port and CA certificate requirements. Plan private access from the backend only. Keep the database off the public internet. Enable backups before adding data.
 2. Have a database owner create an empty `support_staging` schema with utf8mb4. Confirm the selected schema with `SELECT DATABASE();` before applying [fresh.sql](../backend/db/fresh.sql) once. Hibernate validates the tables at startup. For a restored legacy copy, follow the [migration plan](../DEPLOYMENT.md) instead.
@@ -14,14 +14,16 @@ Use a MySQL 8 instance isolated from customer data. The templates use the schema
 
 ## 2. Keep SMTP off
 
-Use `SPRING_PROFILES_ACTIVE=staging` and `MAIL_ENABLED=false`. Leave all SMTP fields out of staging. The staging profile excludes both the ticket mailer and its SMTP configuration. The fake sender tests verify notification content and error handling without a provider.
+Use `SPRING_PROFILES_ACTIVE=staging,render` on Render and `MAIL_ENABLED=false`. Leave all SMTP fields out of staging. The staging profile excludes both the ticket mailer and its SMTP configuration. The fake sender tests verify notification content and error handling without a provider.
 
 For a future approved transport test, choose an isolated capture-only SMTP service with authenticated STARTTLS and no external forwarding. Record its SMTP host, port (typically 587), username, password and accepted sender address. These map to `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `SMTP_FROM`. Keep them in the separate test environment only. The current adapter does not support implicit TLS on port 465. No provider account or real sender verification is needed for this preparation step.
 
 ## 3. Plan the two frontend servers
 
-- [Customer server](web.env.example) and [admin server](admin.env.example) use the same private HTTPS backend origin for `API_BASE_URL`, without a trailing slash or `/api`.
+- [Customer server](web.env.example) and [admin server](admin.env.example) use the same HTTPS Render origin for `API_BASE_URL`, without a trailing slash or `/api`.
 - Set `ADMIN_ORIGIN` to the exact public HTTPS origin of the admin site. Keep it distinct from the API origin. Preserve the browser Origin header at the reverse proxy.
+- Use the complete TiDB-prefixed application username from Connect. The templates use port 4000. Only the backend needs TiDB access.
+- Set the same `API_PROXY_KEY` in all three server environments. Generate it separately from JWT_SECRET using 32 random bytes in standard Base64. Never prefix it with NEXT_PUBLIC_. Local development without the render profile can omit this key on both frontend servers.
 - Keep database, JWT and mail settings on the [backend](backend.env.example) only. Use synthetic staging tickets.
 
 ## 4. Check the planned values offline

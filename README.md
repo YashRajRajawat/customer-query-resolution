@@ -2,9 +2,9 @@
 
 Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
 
-**Local verification** — Six backend tests, two proxy tests and three staging configuration tests passed. Both frontends passed lint, TypeScript and production builds. A local HTTP smoke test exercised submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
+**Local verification** — Eight backend tests, three proxy tests and four staging configuration tests passed. Both frontends passed lint, TypeScript and production builds. A local HTTP smoke test exercised submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
 
-The mail test used a fake sender and simulated delivery failure. The HTTP checks used a test client that forwarded the session cookie explicitly. Browser cookie behavior over HTTPS, SMTP provider delivery and migration of an actual installation still need staging verification.
+The owner reports that local browser testing against TiDB Cloud Starter passed before these hosting changes. The new Render profile was tested against disposable MySQL. The mail test used a fake sender and simulated delivery failure. The HTTP checks used a test client that forwarded the session cookie explicitly. Browser cookie behavior over HTTPS, SMTP provider delivery and migration of an actual installation still need staging verification.
 
 ## Repository and runtime
 
@@ -12,14 +12,14 @@ The mail test used a fake sender and simulated delivery failure. The HTTP checks
 | --- | --- | --- |
 | `backend` | Spring Boot 4.0.5, JPA, Spring Security, JJWT 0.12.6 | JDK 25 for Maven and runtime. Tested with Maven 3.9.12. Wrapper targets 3.9.14. |
 | `backend/db` | Manual SQL scripts | Target MySQL 8 with InnoDB and utf8mb4. Validate against the actual server before rollout. |
-| `frontend/apps/web` | Customer site on port 3000 | Next.js 16.2.2, React 19.2.4, npm |
+| `frontend/apps/web` | Customer site on port 3000 | Next.js 16.5.3, React 19.3.1, npm |
 | `frontend/apps/admin` | Admin site on port 3001 | Same versions, separate lockfile |
 
 Next requires Node >=20.9.0 per the lockfile. Local checks used Node 22.16.0. Both apps need a server runtime for their API routes. Exclude the legacy `frontend-old` directory from builds.
 
 ## Configuration
 
-For [staging setup](staging/README.md), use the three service templates and activate the `staging` Spring profile. This profile disables ticket emails even if the mail flag is set.
+For [staging setup](staging/README.md), use the three service templates and activate `staging,render` on Render. Either profile disables ticket emails even if the mail flag is set. Follow the [Render and Vercel checklist](DEPLOYMENT.md) before connecting hosting accounts.
 
 Inject secrets through the hosting environment. Do not commit credentials or put them in browser variables. Spring reads process environment variables. Each Next app can use its own ignored `.env.local` for development.
 
@@ -28,7 +28,8 @@ Inject secrets through the hosting environment. Do not commit credentials or put
 | Backend | `SPRING_DATASOURCE_URL` | JDBC URL such as `jdbc:mysql://localhost:3306/customer_support_system`. Require verified TLS for remote connections. |
 | Backend | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Dedicated database account with only necessary application permissions |
 | Backend | `JWT_SECRET` | Base64 of at least 32 cryptographically random bytes, separate per environment and shared across replicas |
-| Backend | `SERVER_PORT` | Optional, Spring default 8080 |
+| Backend | `SERVER_PORT` | Local default 8080. Render supplies `PORT` (default 10000). |
+| Render and both Next servers | `API_PROXY_KEY` | Independent random 32-byte key encoded as Base64. Set the same value in all three hosting environments. Keep it out of browser variables. |
 | Both Next servers | `API_BASE_URL` | Backend origin without trailing slash or /api, e.g. `http://localhost:8080` |
 | Admin Next server | `ADMIN_ORIGIN` | Exact browser origin without trailing slash, e.g. `http://localhost:3001`. Set explicitly behind a proxy. |
 | Backend | `MAIL_ENABLED` | Defaults to false. Enable only with a configured provider or isolated test sink. |
@@ -81,7 +82,7 @@ Run `node --test frontend/tests/proxy.test.cjs` from the repository root. It use
 | POST /api/admin/tickets/{id}/claim | Admin | Assigns the caller and moves OPEN to IN_PROGRESS. |
 | POST /api/admin/tickets/{id}/resolve | Admin | Requires message. Closes an unassigned ticket or one owned by the caller. |
 
-The browser calls same-origin Next routes. Admin writes require matching Origin and JSON. Next forwards a Bearer token to Spring. Keep the backend private. There is no wildcard browser CORS policy.
+The browser calls same-origin Next routes. Admin writes require matching Origin and JSON. Next forwards a Bearer token to Spring. The Render profile requires a server-only proxy key on every API request. Only GET /healthz is open without that key. There is no wildcard browser CORS policy.
 
 Customers should save the random ticket ID. Old sequential IDs remain admin-only. Tracking does not prove mailbox ownership. Avoid sensitive resolution content until stronger identity checks are in place. There is one resolution per ticket, no conversation thread, reassignment UI or password reset service.
 

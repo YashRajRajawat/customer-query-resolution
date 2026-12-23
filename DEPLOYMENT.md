@@ -1,11 +1,14 @@
 # Deployment plan
 
-**Hold release** until the checks below pass. No hosting provider, domain or production database has been selected in this repository.
+**Hold release.** The target is a personal staging demo on Render Free, two Vercel Hobby projects and the existing TiDB Cloud Starter database. No live service or production database is configured in Git. Creating a Blueprint or importing a Vercel project can trigger an initial deployment. Wait for approval before doing either.
 
 ## 1. Validate the release candidate
 
 - Check the release diff for sensitive data. Rotate any previously tracked database passwords and review repository history with the owner.
-- Run the full Maven verification in the [README](README.md) with the isolated database test enabled. Confirm all six tests pass, including TicketMailerTests with its fake sender. Never publish a core-only build.
+- Both apps pin Next.js 16.5.3, which includes the [December security fixes](https://nextjs.org/blog/december-2026-security-release), and React 19.3.1. Recheck current advisories and run `npm audit` in each app before release. ESLint 9 is out of support. Upgrade the lint plugins and ESLint together when their peer requirements allow it.
+- Run the full Maven verification in the [README](README.md) with the isolated database test enabled. Confirm eight tests pass, including the Render access checks and fake mail sender. Never publish a core-only build.
+- Run `node --test staging/check.test.mjs frontend/tests/proxy.test.cjs` from the repository root. Use the [staging templates](staging/README.md) with synthetic values to rehearse configuration.
+- Validate the image on an isolated Docker runner with `docker build -t support-api:check backend`. The build uses Java 25 and the Maven wrapper. It downloads build dependencies and runs tests without the opt-in database suite. Keep application secrets out of Docker build arguments. The runtime runs as UID 10001. Check startup under the free plan's memory limit before accepting traffic.
 - Build both Next apps from separate lockfiles on a clean runner. Verify dependency advisories before release. Record the exact revision and immutable artifact versions.
 
 ## 2. Rehearse database changes
@@ -18,10 +21,28 @@
 
 Follow the [staging preparation guide](staging/README.md) first. The steps below require separate deployment approval.
 
-- Deploy the normal Java artifact to a private service reachable only by the Next servers. Inject the database settings and JWT signing key. Restrict database ingress, use encrypted connections and keep backups encrypted.
-- Run each Next server at its own HTTPS origin with API_BASE_URL set to the private backend. Set ADMIN_ORIGIN to the external admin origin. Preserve the browser Origin header. Disable shared caching for API responses.
+### Render API
+
+1. Review the exact Git revision and [render.yaml](render.yaml). Use a region near the TiDB instance. The [Blueprint](https://render.com/docs/blueprint-spec) uses the backend directory as the Docker context. Disable automatic Blueprint sync in the dashboard as well as Git auto-deploys. Do not add a Render database.
+2. Enter the three datasource values, JWT_SECRET and API_PROXY_KEY when prompted. Use the full TiDB application username, verified TLS, a new JWT key and a separate proxy key. Keep both keys stable across restarts. The Blueprint sets SPRING_PROFILES_ACTIVE to staging,render and MAIL_ENABLED to false. Leave SMTP settings absent.
+3. In the Render service's Connect menu, find [outbound IP ranges](https://render.com/docs/outbound-ip-addresses). Restrict TiDB public endpoint access to those ranges and any separately authorized operator IPs. These ranges are shared with other Render customers. Retain account restrictions and TLS. If the first startup races firewall setup, retry after adding the ranges. Never open all addresses as a workaround.
+4. Capture the assigned HTTPS origin. GET /healthz should return 200 and a plain ok response. This checks HTTP liveness only. A direct API request without X-Proxy-Key should return 403. Use the customer and admin portals to verify actual database access. The proxy key protects the public Render URL and admin requests still require JWT authorization.
+5. [Render Free](https://render.com/docs/free) can sleep after 15 idle minutes. The Next routes allow up to 100 seconds for a response and reject HTML wake-up pages. Check the service before resubmitting a timed-out ticket because it may already exist. Never automatically replay a write.
+
+### Vercel portals
+
+Create [two projects from the same repository](https://vercel.com/docs/monorepos) at the reviewed revision. Use the Next.js preset, Node 22.x, npm and the committed vercel.json in each root. Use one stable staging URL per app. Vercel calls the default deployment environment Production even when these projects serve only staging. Keep these secrets out of untrusted previews.
+
+| Project | Root directory | Server variables |
+| --- | --- | --- |
+| Customer | `frontend/apps/web` | API_BASE_URL, API_PROXY_KEY |
+| Admin | `frontend/apps/admin` | API_BASE_URL, API_PROXY_KEY, ADMIN_ORIGIN |
+
+Set API_BASE_URL to the HTTPS Render origin without a trailing slash or /api. Match API_PROXY_KEY to Render. Set ADMIN_ORIGIN to the exact stable admin HTTPS origin without a trailing slash. If the assigned admin domain differs, correct it and rebuild before testing login. Never put database credentials, JWT_SECRET or SMTP settings in Vercel. Keep Fluid Compute enabled for the 120-second route configuration. Git-triggered deployments are [disabled](https://vercel.com/docs/project-configuration/git-configuration) in each vercel.json. Use explicitly approved manual releases.
+
+### Before opening access
 - Enforce request size limits and rate limits at the edge for login, query creation and tracking. Monitor authentication failures, API latency, 5xx responses, database capacity and mail failures. Redact tokens, cookies, query bodies and personal data.
-- Keep SPRING_PROFILES_ACTIVE=staging and MAIL_ENABLED=false. The staging profile excludes the ticket mailer. Use fake-sender tests here. Any future SMTP transport test needs a separate isolated test environment with capture-only delivery. Real delivery requires separate approval and verified sender configuration.
+- Keep both profiles enabled and MAIL_ENABLED=false. Both profiles exclude the ticket mailer. Render Free blocks standard SMTP ports. Use fake-sender tests here. Any future SMTP transport test needs a separate isolated test environment with capture-only delivery. Real delivery requires separate approval and verified sender configuration.
 
 ## 4. Acceptance checks
 

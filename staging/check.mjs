@@ -26,20 +26,22 @@ function isDatabase(value) {
 
 export function check({ backend, web, admin }) {
   const errors = [];
+  const validKey = value => {
+    const key = Buffer.from(value || "", "base64");
+    return key.length >= 32 && key.length <= 96 && key.toString("base64") === value;
+  };
   const rules = {
     backend: {
-      SPRING_PROFILES_ACTIVE: value => value === "staging",
+      SPRING_PROFILES_ACTIVE: value => value === "staging,render",
       MAIL_ENABLED: value => value === "false",
       SPRING_DATASOURCE_URL: isDatabase,
-      SPRING_DATASOURCE_USERNAME: value => value?.trim() && !/^root$/i.test(value.trim()),
+      SPRING_DATASOURCE_USERNAME: value => value?.trim() && !/(^|\.)root$/i.test(value.trim()),
       SPRING_DATASOURCE_PASSWORD: value => value?.trim(),
-      JWT_SECRET: value => {
-        const key = Buffer.from(value || "", "base64");
-        return key.length >= 32 && key.toString("base64") === value;
-      },
+      JWT_SECRET: validKey,
+      API_PROXY_KEY: validKey,
     },
-    web: { API_BASE_URL: isOrigin },
-    admin: { API_BASE_URL: isOrigin, ADMIN_ORIGIN: isOrigin },
+    web: { API_BASE_URL: isOrigin, API_PROXY_KEY: validKey },
+    admin: { API_BASE_URL: isOrigin, ADMIN_ORIGIN: isOrigin, API_PROXY_KEY: validKey },
   };
   for (const [name, settings] of Object.entries({ backend, web, admin })) {
     for (const [key, valid] of Object.entries(rules[name])) {
@@ -50,6 +52,12 @@ export function check({ backend, web, admin }) {
     }
   }
   if (admin.API_BASE_URL !== web.API_BASE_URL) errors.push("API origins must match.");
+  if (backend.API_PROXY_KEY !== web.API_PROXY_KEY || backend.API_PROXY_KEY !== admin.API_PROXY_KEY) {
+    errors.push("API_PROXY_KEY must match across services.");
+  }
+  if (backend.JWT_SECRET && backend.JWT_SECRET === backend.API_PROXY_KEY) {
+    errors.push("JWT_SECRET and API_PROXY_KEY must be independent.");
+  }
   if (admin.ADMIN_ORIGIN && admin.ADMIN_ORIGIN === admin.API_BASE_URL) {
     errors.push("Use separate admin and backend origins.");
   }
