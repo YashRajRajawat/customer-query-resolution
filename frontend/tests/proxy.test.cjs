@@ -28,6 +28,35 @@ process.env.API_PROXY_KEY = "synthetic-proxy-key";
 const admin = loadRoute("admin/app/api/admin/[...parts]/route.ts");
 const web = loadRoute("web/app/api/query/[[...parts]]/route.ts");
 const { submitQuery } = loadRoute("web/app/submit.ts");
+const { createSample, updateSample } = loadRoute("admin/app/demo/workflow.ts");
+
+test("reviewers can claim and close a sample ticket without changing another session", t => {
+  const upstream = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected network call"));
+  const original = createSample("  Sample order  ");
+  const second = createSample("Another order");
+  assert.equal(original.status, "OPEN");
+  assert.equal(original.query, "Sample order");
+  const assigned = updateSample(original, "claim", "");
+  assert.equal(assigned.status, "IN_PROGRESS");
+  assert.equal(assigned.assignedAdminId, 1);
+  assert.equal(updateSample(assigned, "resolve", "   "), assigned);
+  const closed = updateSample(assigned, "resolve", "  Replaced  ");
+  assert.equal(closed.status, "CLOSED");
+  assert.equal(closed.resolution, "Replaced");
+  assert.equal(updateSample(closed, "claim", ""), closed);
+  assert.equal(updateSample(closed, "resolve", "New"), closed);
+  assert.equal(second.status, "OPEN");
+  assert.equal(second.resolution, null);
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("sample data stays bounded and uses a non-deliverable customer address", () => {
+  assert.equal(createSample("   "), null);
+  assert.equal(createSample("x".repeat(4001)), null);
+  const sample = createSample("Issue");
+  assert.match(sample.customer.email, /@example\.invalid$/);
+  assert.equal(updateSample(sample, "resolve", "x".repeat(4001)), sample);
+});
 const context = (...parts) => ({ params: Promise.resolve({ parts }) });
 const post = (source = origin) => new admin.Request(origin + "/api/admin/login", {
   method: "POST", headers: { origin: source, "Content-Type": "application/json" }, body: "{}"

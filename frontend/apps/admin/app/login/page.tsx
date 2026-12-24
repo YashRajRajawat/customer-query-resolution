@@ -1,11 +1,14 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import Link from "next/link";
 
 import { useState } from "react";
 
 export default function Login() {
   const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const [formData, setFormData] = useState({
     email: "",
@@ -22,7 +25,10 @@ export default function Login() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-     try {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
       const res = await fetch("/api/admin/login", {
         method: "POST",
         headers: {
@@ -32,23 +38,23 @@ export default function Login() {
       });
 
       if (res.status === 429) {
-        alert("Too many attempts. Wait one minute before signing in again.");
+        setError("Too many attempts. Wait one minute before signing in again.");
         return;
       }
       if (res.status === 401) {
-        const data = await res.text();
-        alert(data);
+        setError("Check your email and password.");
         return;
       }
 
       if (res.ok) {
         router.replace("/dashboard");
       } else {
-        alert("Error submitting details");
+        setError("Sign-in is unavailable. Please try again in a minute.");
       }
-    } catch (err) {
-      console.error(err);
-      alert("Server error");
+    } catch {
+      setError("Connection interrupted. Please try again.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -63,11 +69,12 @@ export default function Login() {
         <form onSubmit={handleSubmit} className="space-y-5">
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
               Email
             </label>
             <input
               name="email"
+              id="email" autoComplete="username" required
               type="email"
               value={formData.email}
               onChange={handleChange}
@@ -77,11 +84,12 @@ export default function Login() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
               Password
             </label>
             <input
               name="password"
+              id="password" autoComplete="current-password" required
               type="password"
               value={formData.password}
               onChange={handleChange}
@@ -90,14 +98,19 @@ export default function Login() {
             />
           </div>
 
-          <button
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <button disabled={busy}
             type="submit"
             className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition duration-200"
           >
-            Submit
+            {busy ? "Signing in…" : "Sign in"}
           </button>
 
         </form>
+        <div className="border-t border-gray-200 mt-6 pt-5 text-center">
+          <Link href="/demo" className="font-semibold text-blue-700 hover:underline">Try the interactive demo →</Link>
+          <p className="mt-1 text-sm text-gray-600">Sample tickets only. No account needed.</p>
+        </div>
       </div>
     </div>
   );

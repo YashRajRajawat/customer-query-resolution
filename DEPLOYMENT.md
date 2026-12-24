@@ -4,6 +4,14 @@
 
 ## Release review
 
+### Reviewer access
+
+Share the admin staging site's `/demo` route. The walkthrough uses isolated React state and the same table and detail views as the signed-in app. It never signs in, loads shared tickets or sends email. No demo credentials, operator allowlist entries or database changes are required. Keep reviewer data fictional. After a frontend release, verify the demo in a fresh tab, check that refresh resets it and confirm that the private dashboard still requires login.
+
+### Database readiness probe
+
+Pending backend deployment after `fee55a3`. Keep Render's public liveness check at `/healthz`. The new Render-only `GET /readyz` requires the existing server-side `X-Proxy-Key` header. It checks that the database can read the ticket ID column with a zero-row query. Expect 204 on success, 403 without the key and 503 for database errors. Responses omit database details. Keep the key out of browsers and public monitoring tools. This probe does not test writes, email or backup recovery. No monitor has been enabled.
+
 ### Staging acceptance on 2026-12-24
 
 **Passed for synthetic staging use.** [Render deployment](https://dashboard.render.com/web/srv-dclq58afngtc73df4m50/deploys/dep-dcmgl2142hec73ei44fg) went live at `fee55a3` with both `render` and `staging` active. Startup took about 101 seconds. Both Vercel staging projects showed Ready at `05d48f1`. The frontend tree is unchanged between these commits. No database migration was needed.

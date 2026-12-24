@@ -2,6 +2,21 @@
 
 Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
 
+## Try the project
+
+[Interactive customer and admin demo](https://customer-query-admin-staging.vercel.app/demo) · [Customer staging site](https://customer-query-web-staging.vercel.app/)
+
+1. Open the demo and use the sample request or write a fictional one.
+2. Select **Create ticket and open admin desk**, then **View** and **Assign to me**.
+3. Type a reply or use the sample reply for the default request. Select **Resolve ticket** and **View as customer**.
+4. Select **Reset demo** or refresh to discard the session.
+
+The demo shares the authenticated dashboard’s table and ticket detail components. It simulates both roles in browser memory, makes no ticket API calls and grants no admin permissions. The separate customer staging site writes to the shared staging database. Its tickets do not appear in the demo. Use only fictional data.
+
+For an interview walkthrough of authentication and persistence, the project owner can sign in privately and share the dashboard using synthetic records. To reproduce the real API workflow locally, follow [Run and verify](#run-and-verify). The isolated MySQL integration test signs in a temporary admin, verifies permissions, creates and resolves a ticket and checks customer access.
+
+## Staging status
+
 **Staging** passed the hosted ticket lifecycle on 2026-12-24. Render runs `fee55a3`. The two Vercel projects remain at `05d48f1` with identical frontend source. The test confirmed creation, assignment, customer tracking, closure, saved resolution and rejection of a mismatched email. Hosted mail stays disabled. The separate workstation test captured both notifications in Mailtrap. See the [release review](DEPLOYMENT.md#release-review) for production blockers.
 
 **Previous local verification** included the full backend suite, both frontend builds and a local HTTP smoke test covering submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.

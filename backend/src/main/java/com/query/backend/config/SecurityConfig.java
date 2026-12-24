@@ -33,7 +33,8 @@ public class SecurityConfig {
             .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> res.setStatus(401)))
             .authorizeHttpRequests(a -> a
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                .requestMatchers(HttpMethod.GET, "/healthz").permitAll()
+                // The Render proxy filter requires a key for /readyz. Only /healthz is public.
+                .requestMatchers(HttpMethod.GET, "/healthz", "/readyz").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/query", "/api/query/status", "/api/admin/login").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().denyAll())

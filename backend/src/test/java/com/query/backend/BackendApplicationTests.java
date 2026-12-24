@@ -52,6 +52,12 @@ class BackendApplicationTests {
         var result = client.send(health, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, result.statusCode());
         assertEquals("ok", result.body());
+        var ready = HttpRequest.newBuilder(URI.create(base + "/readyz")).GET();
+        assertEquals(403, client.send(ready.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+        var probe = client.send(ready.header("X-Proxy-Key", TEST_KEY).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(204, probe.statusCode());
+        assertEquals("", probe.body());
+        assertEquals("no-store", probe.headers().firstValue("cache-control").orElseThrow());
         var direct = HttpRequest.newBuilder(URI.create(base + "/api/query"))
             .POST(HttpRequest.BodyPublishers.ofString("{}"));
         assertEquals(403, client.send(direct.build(), HttpResponse.BodyHandlers.discarding()).statusCode());
