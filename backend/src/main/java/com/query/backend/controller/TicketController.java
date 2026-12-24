@@ -2,6 +2,8 @@ package com.query.backend.controller;
 
 import java.security.Principal;
 import java.util.List;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
@@ -21,8 +23,11 @@ public class TicketController {
     }
 
     @GetMapping
-    public List<Tickets> sendTickets() {
-        return tickets.findAll();
+    public ResponseEntity<List<TicketRepository.Summary>> sendTickets(@RequestParam(defaultValue = "0") int page) {
+        if (page < 0 || page > 100000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var result = tickets.findAllByOrderByIdDesc(PageRequest.of(page, 25));
+        return ResponseEntity.ok().header("X-Total-Count", Long.toString(result.getTotalElements()))
+            .body(result.getContent());
     }
 
     @GetMapping("/{ticketId}")

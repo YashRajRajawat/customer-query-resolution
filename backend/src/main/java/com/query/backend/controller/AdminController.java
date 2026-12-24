@@ -10,6 +10,11 @@ import com.query.backend.dto.RegistrationRequest;
 import com.query.backend.service.AdminService;
 
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.GetMapping;
+import java.security.Principal;
+import java.util.Set;
+import java.util.Map;
 
 
 @RestController
@@ -18,12 +23,21 @@ public class AdminController {
 
     private final AdminService adminService;
 
-    AdminController(AdminService adminService) {
+    private final Set<Long> operators;
+
+    AdminController(AdminService adminService, @Value("${ADMIN_OPERATOR_IDS:}") Set<Long> operators) {
         this.adminService = adminService;
+        this.operators = operators;
+    }
+
+    @GetMapping("/permissions")
+    public Map<String, Boolean> permissions(Principal caller) {
+        return Map.of("register", operators.contains(Long.valueOf(caller.getName())));
     }
 
     @PostMapping("/register")
-    public ResponseEntity<String> handleRegister(@RequestBody RegistrationRequest request) {
+    public ResponseEntity<String> handleRegister(@RequestBody RegistrationRequest request, Principal caller) {
+        if (!operators.contains(Long.valueOf(caller.getName()))) return ResponseEntity.status(403).build();
         return adminService.register(request);
     }
     

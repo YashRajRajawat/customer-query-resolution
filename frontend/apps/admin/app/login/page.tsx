@@ -31,6 +31,10 @@ export default function Login() {
         body: JSON.stringify(formData)
       });
 
+      if (res.status === 429) {
+        alert("Too many attempts. Wait one minute before signing in again.");
+        return;
+      }
       if (res.status === 401) {
         const data = await res.text();
         alert(data);

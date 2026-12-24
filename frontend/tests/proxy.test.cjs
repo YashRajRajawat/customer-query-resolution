@@ -13,7 +13,9 @@ function loadRoute(file) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   });
   const handlers = {};
-  new Function("require", "exports", result.outputText)(local, handlers);
+  const imports = name => name === "../../guard"
+    ? loadRoute(file.split("/")[0] + "/app/api/guard.ts") : local(name);
+  new Function("require", "exports", result.outputText)(imports, handlers);
   return { ...handlers, Request: local("next/server").NextRequest };
 }
 
@@ -25,9 +27,70 @@ process.env.VERCEL = "1";
 process.env.API_PROXY_KEY = "synthetic-proxy-key";
 const admin = loadRoute("admin/app/api/admin/[...parts]/route.ts");
 const web = loadRoute("web/app/api/query/[[...parts]]/route.ts");
+const { submitQuery } = loadRoute("web/app/submit.ts");
 const context = (...parts) => ({ params: Promise.resolve({ parts }) });
 const post = (source = origin) => new admin.Request(origin + "/api/admin/login", {
   method: "POST", headers: { origin: source, "Content-Type": "application/json" }, body: "{}"
+});
+
+test("readiness checks only the fixed public endpoint and rejects wake-up HTML", async t => {
+  const upstream = t.mock.method(globalThis, "fetch", async () => new Response("<html>Loading</html>"));
+  assert.equal((await web.GET(post(), context("admin"))).status, 404);
+  assert.equal(upstream.mock.callCount(), 0);
+  assert.equal((await web.GET(post(), context("ready"))).status, 503);
+  upstream.mock.mockImplementation(async () => new Response("ok"));
+  const ready = await web.GET(post(), context("ready"));
+  assert.equal(ready.status, 204);
+  assert.equal(ready.headers.get("cache-control"), "no-store");
+  for (const { arguments: [url, options] } of upstream.mock.calls) {
+    assert.equal(url, "https://api.example.invalid/healthz");
+    assert.equal(options.headers, undefined);
+    assert.equal(options.body, undefined);
+    assert.equal(options.redirect, "error");
+  }
+});
+
+const ticketId = "TCK-00000000-0000-4000-8000-000000000000";
+const ready = () => new Response(null, { status: 204 });
+test("a sleeping backend gets only read probes until ready and exactly one write", async t => {
+  t.mock.method(globalThis, "setTimeout", fn => fn());
+  const phases = [];
+  let attempts = 0;
+  const requests = t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path === "/api/query/ready") {
+      assert.equal(options.body, undefined);
+      return ++attempts === 1 ? new Response(null, { status: 503 }) : ready();
+    }
+    assert.equal(options.method, "POST");
+    assert.equal(options.body, "{}");
+    return Response.json({ ticketId });
+  });
+  assert.deepEqual(await submitQuery("{}", phase => phases.push(phase), new AbortController().signal), { ticket: ticketId });
+  assert.deepEqual(phases, ["checking", "waking", "sending"]);
+  assert.deepEqual(requests.mock.calls.map(c => c.arguments[0]), ["/api/query/ready", "/api/query/ready", "/api/query"]);
+});
+
+test("persistent downtime and navigation away both stop before POST", async t => {
+  t.mock.method(globalThis, "setTimeout", fn => fn());
+  const requests = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  const controller = new AbortController();
+  const result = await submitQuery("{}", () => {}, controller.signal);
+  assert.match(result.error, /Nothing was submitted/);
+  assert.ok(requests.mock.callCount() <= 31);
+  requests.mock.mockImplementation(async () => { controller.abort(); return ready(); });
+  assert.match((await submitQuery("{}", () => {}, controller.signal)).error, /Nothing was submitted/);
+  assert.ok(requests.mock.calls.every(c => c.arguments[0] === "/api/query/ready"));
+});
+
+test("ambiguous writes are never replayed or reported as successful", async t => {
+  for (const respond of [() => { throw Error("timeout"); }, () => new Response(null, { status: 503 }),
+    () => new Response("<html>"), () => Response.json({ ticketId: "unexpected" })]) {
+    const requests = t.mock.method(globalThis, "fetch", async path => path.endsWith("/ready") ? ready() : respond());
+    const result = await submitQuery("{}", () => {}, new AbortController().signal);
+    assert.match(result.error, /may already exist/);
+    assert.equal(requests.mock.callCount(), 2);
+    requests.mock.restore();
+  }
 });
 
 test("admin proxy protects writes and keeps the bearer token server-side", async t => {
@@ -72,4 +135,45 @@ test("hosted proxies fail closed and never treat a cold-start page as a login", 
   const login = await admin.POST(post(), context("login"));
   assert.equal(login.status, 503);
   assert.equal(login.headers.has("set-cookie"), false);
+});
+
+test("both standalone deployments enforce the same streamed byte limit", async t => {
+  const source = app => readFileSync(resolve(__dirname, "../apps", app, "app/api/guard.ts"), "utf8");
+  assert.equal(source("admin"), source("web"));
+  const upstream = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+  for (const [route, parts] of [[admin, context("login")], [web, context()]]) {
+    for (const [length, body] of [["65537", "{}"], ["2", "é".repeat(33000)]]) {
+      const request = new admin.Request(origin, { method: "POST", body,
+        headers: { origin, "Content-Type": "application/json", "Content-Length": length,
+          "x-vercel-forwarded-for": "192.0.2.9" } });
+      assert.equal((await route.POST(request, parts)).status, 413);
+    }
+  }
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("fixed windows isolate callers, actions and expiry", t => {
+  const { throttle } = loadRoute("web/app/api/guard.ts");
+  const clock = t.mock.method(Date, "now", () => 60000);
+  const client = ip => new Request(origin, { headers: { "x-vercel-forwarded-for": ip } });
+  const a = client("192.0.2.1");
+  assert.equal(throttle(a, "login", 1), undefined);
+  const denied = throttle(a, "login", 1);
+  assert.equal(denied.status, 429);
+  assert.equal(denied.headers.get("retry-after"), "60");
+  assert.equal(throttle(a, "create", 1), undefined);
+  assert.equal(throttle(client("192.0.2.2"), "login", 1), undefined);
+  clock.mock.mockImplementation(() => 120000);
+  assert.equal(throttle(a, "login", 1), undefined);
+});
+
+test("admin list forwards only valid page numbers and the total", async t => {
+  const upstream = t.mock.method(globalThis, "fetch", async () =>
+    new Response("[]", { headers: { "X-Total-Count": "32" } }));
+  const list = page => admin.GET(new admin.Request(origin + "/?page=" + page + "&ignored=1",
+    { headers: { cookie: "support_admin=dummy" } }), context("tickets"));
+  assert.equal((await list("-1")).status, 400);
+  assert.equal((await list("1")).headers.get("x-total-count"), "32");
+  assert.equal(upstream.mock.callCount(), 1);
+  assert.equal(upstream.mock.calls[0].arguments[0], "https://api.example.invalid/api/admin/tickets?page=1");
 });

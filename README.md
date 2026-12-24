@@ -2,17 +2,19 @@
 
 Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
 
-**Local verification** — Eight backend tests, three proxy tests and four staging configuration tests passed. Both frontends passed lint, TypeScript and production builds. A local HTTP smoke test exercised submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
+**Staging** runs on Render Free, two Vercel Hobby projects and TiDB Cloud Starter. The hosted test at `ac5da68` verified creation, admin sign-in, assignment, customer tracking, closure, saved resolution and rejection of a mismatched email. One earlier cold-start attempt produced no receipt and no corresponding dashboard row. Mail stayed disabled. See the [release review](DEPLOYMENT.md#release-review) before promoting changes.
+
+**Previous local verification** included the full backend suite, both frontend builds and a local HTTP smoke test covering submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
 
 The Docker image also passed a local smoke test on an isolated network with MySQL 8.0, synthetic records, a 512 MiB memory limit and UID 10001. The test verified a custom port, health, proxy key enforcement, admin authentication, submission, assignment, resolution and status lookup. Mail was disabled. The Docker build skips the two database tests, which ran separately in the local Maven suite.
 
-The owner reports that local browser testing against TiDB Cloud Starter passed before these hosting changes. The mail test used a fake sender and simulated delivery failure. The HTTP checks used a test client that forwarded the session cookie explicitly. Browser cookie behavior over hosted HTTPS, provider connectivity and migration of an actual installation still need staging verification.
+**Customer submission** now checks readiness on submit for up to 150 seconds. Only the read-only check retries. The form disables edits during submission, keeps the draft in memory on failure and clears it after a valid ticket receipt. Leaving the page before readiness cancels the pending write. If the POST response is lost, check with support before submitting again. The server does not deduplicate separate requests. The hosted cold-start retest is pending.
 
 ## Repository and runtime
 
 | Location | Purpose | Requirements |
 | --- | --- | --- |
-| `backend` | Spring Boot 4.0.5, JPA, Spring Security, JJWT 0.12.6 | JDK 25 for Maven and runtime. Tested with Maven 3.9.12. Wrapper targets 3.9.14. |
+| `backend` | Spring Boot 4.2.1, JPA, Spring Security, JJWT 0.12.6 | JDK 25 for Maven and runtime. Tested with Maven 3.9.12. Wrapper targets 3.9.14. |
 | `backend/db` | Manual SQL scripts | Target MySQL 8 with InnoDB and utf8mb4. Validate against the actual server before rollout. |
 | `frontend/apps/web` | Customer site on port 3000 | Next.js 16.5.3, React 19.3.1, npm |
 | `frontend/apps/admin` | Admin site on port 3001 | Same versions, separate lockfile |
@@ -43,7 +45,7 @@ Inject secrets through the hosting environment. Do not commit credentials or put
 1. Provision a separate test schema. Hibernate validates the schema on startup and will not create or update tables.
 2. For an empty schema, review and apply [fresh.sql](backend/db/fresh.sql). For an existing installation, compare table definitions and review [upgrade.sql](backend/db/upgrade.sql) on a restored copy first. Use one path only. Neither script runs automatically.
 3. Provision the first admin through a privileged database operator. Insert name, email, contact, creation time and a BCrypt hash in `admins.password`. Use a trusted offline encoder compatible with Spring BCrypt, cost 12, without an encoder prefix. Use a new password of at least 12 characters and at most 72 UTF-8 bytes. Never insert a plaintext password. Reset legacy accounts before exposure. Rotate any database credentials previously stored in Git.
-4. Sign in at `/login` on the admin site. Only an authenticated admin can create another account through `/register`. The page shell is public. The API enforces permissions.
+4. Sign in at `/login` on the admin site. Only admins listed in the optional backend variable `ADMIN_OPERATOR_IDS` (comma-separated numeric admin IDs) can create accounts. Unset disables account creation. The page shell is public. The API enforces permissions.
 
 ## Run and verify
 
@@ -75,12 +77,13 @@ Run `node --test frontend/tests/proxy.test.cjs` from the repository root. It use
 
 | Method and path | Access | Result |
 | --- | --- | --- |
+| GET /api/query/ready | Customer frontend only | Checks the API's public /healthz. Returns 204 when ready or 503 when unavailable. Does not check database connectivity. |
 | POST /api/query | Public | Accepts name, email, contact and query. Returns ticketId. |
 | POST /api/query/status | Public | Requires new random ticketId and matching email. Returns status and resolution only. |
 | POST /api/admin/login | Public | Spring returns a signed JWT to the admin server. The browser receives an HttpOnly SameSite=Strict cookie, Secure in production. |
 | POST /api/admin/logout | Admin frontend only | Clears the cookie. An issued token expires after 30 minutes and has no revocation list. |
-| POST /api/admin/register | Admin | Creates a BCrypt-protected account. |
-| GET /api/admin/tickets and /api/admin/tickets/{id} | Admin | Lists tickets or reads details without changing status. |
+| POST /api/admin/register | Approved operator | Creates a BCrypt-protected account. |
+| GET /api/admin/tickets and /api/admin/tickets/{id} | Admin | Lists 25 newest-first summaries per zero-based page with X-Total-Count, or reads one full ticket without changing status. |
 | POST /api/admin/tickets/{id}/claim | Admin | Assigns the caller and moves OPEN to IN_PROGRESS. |
 | POST /api/admin/tickets/{id}/resolve | Admin | Requires message. Closes an unassigned ticket or one owned by the caller. |
 

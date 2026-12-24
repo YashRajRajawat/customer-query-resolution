@@ -69,11 +69,18 @@ class BackendApplicationTests {
             String credentials = json.writeValueAsString(java.util.Map.of("email", email, "password", password));
             request("admin/tickets", null, null, 401);
             String token = request("admin/login", credentials, null, 200);
+            assertEquals(false, json.readTree(request("admin/permissions", null, token, 200)).get("register").asBoolean());
+            request("admin/register", "{}", token, 403);
             String created = request("query", """
                     {"name":"Customer","email":"%s","contact":"1234567890","query":"Sample"}
                     """.formatted(email), null, 200);
             String id = json.readTree(created).get("ticketId").asString();
             String path = "admin/tickets/" + id;
+            var first = json.readTree(request("admin/tickets?page=0", null, token, 200)).get(0);
+            assertEquals(id, first.get("ticketId").asString());
+            assertEquals(3, first.size());
+            assertEquals(false, first.has("customer"));
+            request("admin/tickets?page=-1", null, token, 400);
             assertEquals("OPEN", json.readTree(request(path, null, token, 200)).get("status").asString());
             request(path + "/claim", "{}", token, 200);
             assertEquals("IN_PROGRESS", json.readTree(request(path, null, token, 200)).get("status").asString());

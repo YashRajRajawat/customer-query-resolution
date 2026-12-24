@@ -8,13 +8,33 @@ import { adminRequest, type Ticket } from "../api";
 export default function Dashboard() {
   const router = useRouter();
 
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [tickets, setTickets] = useState<Pick<Ticket, "ticketId" | "query" | "status">[]>([]);
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    adminRequest("tickets").then(response => response.json())
-      .then(setTickets).catch(error => setError(error.message));
-  }, []);
+    let current = true;
+    adminRequest("tickets?page=" + page).then(async response => {
+      const rows = await response.json();
+      if (!current) return;
+      setTickets(rows);
+      setTotal(Number(response.headers.get("x-total-count") ?? rows.length));
+    }).catch(error => {
+      if (current) setError(error.message);
+    }).finally(() => {
+      if (current) setLoading(false);
+    });
+    return () => { current = false; };
+  }, [page]);
+
+  function changePage(next: number) {
+    setLoading(true);
+    setError("");
+    setTickets([]);
+    setPage(next);
+  }
 
   const handleView = (ticketId: string) => {
     router.push(`/dashboard/tickets/${ticketId}`);
@@ -31,11 +51,12 @@ export default function Dashboard() {
           </h2>
 
           <span className="text-sm text-gray-500">
-            Total: {tickets.length}
+            Total: {total}
           </span>
         </div>
 
         {error && <p role="alert">{error}</p>}
+        {loading && <p role="status">Loading tickets…</p>}
         <div className="overflow-hidden rounded-xl border border-gray-200">
           <div className="max-h-[65vh] overflow-y-auto">
           <table className="w-full text-sm">
@@ -53,8 +74,8 @@ export default function Dashboard() {
             {/* Body */}
             <tbody className="divide-y">
 
-              {[...tickets].reverse().map((ticket) => (
-                <tr key={ticket.id} className="hover:bg-gray-50 transition">
+              {tickets.map((ticket) => (
+                <tr key={ticket.ticketId} className="hover:bg-gray-50 transition">
 
                   {/* Ticket ID */}
                   <td className="px-4 py-3 font-medium text-gray-800">
@@ -110,6 +131,11 @@ export default function Dashboard() {
           </table>
           </div>
         </div>
+        <nav aria-label="Ticket pages" className="mt-4 flex justify-between text-sm">
+          <button disabled={loading || page === 0} className="disabled:opacity-40" onClick={() => changePage(page - 1)}>Previous</button>
+          <span>Page {page + 1} of {Math.max(1, Math.ceil(total / 25))}</span>
+          <button disabled={loading || (page + 1) * 25 >= total} className="disabled:opacity-40" onClick={() => changePage(page + 1)}>Next</button>
+        </nav>
 
       </div>
     </div>

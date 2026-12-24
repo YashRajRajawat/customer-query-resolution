@@ -39,6 +39,10 @@ export default function Register() {
         window.location.replace("/login");
         return;
       }
+      if (res.status === 403) {
+        alert("Only an approved operator can add admins.");
+        return;
+      }
       if (res.status === 400) {
         const data = await res.text();
         alert(data);

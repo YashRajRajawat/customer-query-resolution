@@ -1,9 +1,20 @@
 'use client';
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { submitQuery, type Phase } from "../submit";
+
+const messages = {
+  checking: "Connecting to support…",
+  waking: "The service is starting. This can take a couple of minutes. Keep this page open. Your query has not been sent yet.",
+  sending: "Submitting your query. Please wait for your ticket ID."
+};
 
 export default function Home() {
   const [ticket, setTicket] = useState("");
+  const [error, setError] = useState("");
+  const [phase, setPhase] = useState<Phase | null>(null);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -21,25 +32,30 @@ export default function Home() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-     try {
-      const res = await fetch("/api/query", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(formData)
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setTicket(data.ticketId);
+    if (active.current) return;
+    setTicket("");
+    setError("");
+    if (!formData.name.trim() || !formData.query.trim()) {
+      setError("Enter a name and a query. Spaces alone are not enough.");
+      return;
+    }
+    const controller = new AbortController();
+    active.current = controller;
+    const slow = setTimeout(() => setPhase(current => current === "checking" ? "waking" : current), 3000);
+    try {
+      const result = await submitQuery(JSON.stringify(formData), setPhase, controller.signal);
+      if ("ticket" in result) {
+        setTicket(result.ticket);
         setFormData({ name: "", email: "", contact: "", query: "" });
       } else {
-        alert("Error submitting query");
+        setError(result.error);
       }
-    } catch (err) {
-      console.error(err);
-      alert("Server error");
+    } catch {
+      setError("We couldn't confirm submission. Check with support before trying again.");
+    } finally {
+      clearTimeout(slow);
+      active.current = null;
+      setPhase(null);
     }
   };
 
@@ -51,15 +67,20 @@ export default function Home() {
           Customer Query Form
         </h2>
 
-        {ticket && <p role="status" className="break-all bg-green-50 p-3 mb-4">Save this ID to check your ticket with your email<br /><strong>{ticket}</strong></p>}
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <div role="status" aria-live="polite">
+          {phase && <p className="rounded-lg bg-blue-50 text-blue-900 p-3 mb-4">{messages[phase]}</p>}
+          {ticket && <p className="rounded-lg bg-green-50 text-green-900 p-3 mb-4">Ticket created. Save this ID to check your ticket with your email.<br /><strong className="break-all select-all">{ticket}</strong></p>}
+        </div>
+        {error && <p role="alert" className="rounded-lg bg-red-50 text-red-900 p-3 mb-4">{error}</p>}
+        <form onSubmit={handleSubmit} aria-busy={!!phase}>
+          <fieldset disabled={!!phase} className="space-y-5">
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Name
             </label>
             <input required
-              name="name"
+              name="name" maxLength={100}
               value={formData.name}
               onChange={handleChange}
               type="text"
@@ -73,7 +94,7 @@ export default function Home() {
               Email
             </label>
             <input required
-              name="email"
+              name="email" maxLength={254}
               type="email"
               value={formData.email}
               onChange={handleChange}
@@ -113,11 +134,12 @@ export default function Home() {
 
           <button
             type="submit"
-            className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition duration-200"
+            className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-70 disabled:cursor-wait transition duration-200"
           >
-            Submit
+            {phase === "sending" ? "Submitting…" : phase ? "Connecting…" : "Submit"}
           </button>
 
+          </fieldset>
         </form>
       </div>
     </div>

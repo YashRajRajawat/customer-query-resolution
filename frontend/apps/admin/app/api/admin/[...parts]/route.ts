@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readBody, throttle } from "../../guard";
 
 type Context = { params: Promise<{ parts: string[] }> };
 const cookie = "support_admin";
@@ -18,7 +19,7 @@ async function proxy(request: NextRequest, context: Context) {
     return response;
   }
   const allowed = post ? /^(login|register|tickets\/TCK-[a-zA-Z0-9-]+\/(claim|resolve))$/
-    : /^tickets(\/TCK-[a-zA-Z0-9-]+)?$/;
+    : /^(permissions|tickets(\/TCK-[a-zA-Z0-9-]+)?)$/;
   if (!allowed.test(path)) return new Response(null, { status: 404 });
   const token = request.cookies.get(cookie)?.value;
   if (!token && path !== "login") return new Response(null, { status: 401 });
@@ -30,9 +31,15 @@ async function proxy(request: NextRequest, context: Context) {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (key) headers.set("X-Proxy-Key", key);
   if (path !== "login") headers.set("Authorization", "Bearer " + token);
-  const body = post ? await request.text() : undefined;
-  if (body && body.length > 65536) return new Response(null, { status: 413 });
-  const upstream = await fetch(base + "/api/admin/" + path, {
+  if (post) {
+    const limited = throttle(request, path === "login" ? "login" : "writes", path === "login" ? 8 : 60);
+    if (limited) return limited;
+  }
+  const page = path === "tickets" ? request.nextUrl.searchParams.get("page") : null;
+  if (page !== null && !/^(0|[1-9]\d{0,4}|100000)$/.test(page)) return new Response(null, { status: 400 });
+  const body = post ? await readBody(request) : undefined;
+  if (body instanceof Response) return body;
+  const upstream = await fetch(base + "/api/admin/" + path + (page ? "?page=" + page : ""), {
     method: request.method, headers, body,
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(100000)
   }).catch(() => null);
@@ -47,7 +54,9 @@ async function proxy(request: NextRequest, context: Context) {
     });
     return response;
   }
+  const total = upstream.headers.get("x-total-count");
   return new Response(upstream.body, { status: upstream.status, headers: {
+    ...(path === "tickets" && total ? { "X-Total-Count": total } : {}),
     "Content-Type": upstream.headers.get("content-type") || "text/plain", "Cache-Control": "no-store"
   }});
 }

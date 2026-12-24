@@ -1,6 +1,32 @@
 # Deployment plan
 
-**Hold release.** The target is a personal staging demo on Render Free, two Vercel Hobby projects and the existing TiDB Cloud Starter database. No live service or production database is configured in Git. Creating a Blueprint or importing a Vercel project can trigger an initial deployment. Wait for approval before doing either.
+**Hold production release.** The personal staging demo is live on Render Free, two Vercel Hobby projects and TiDB Cloud Starter. Use the existing projects for subsequent staging releases. The provisioning instructions below are for rebuilding the environment.
+
+## Release review
+
+Scope covers the application source, deployment templates, synthetic local tests and the previous hosted lifecycle test. Live account policies, historical secret exposure, backup restoration and the complete dependency graph remain unverified.
+
+Both apps passed lint, TypeScript, webpack builds and npm audit. Ten frontend tests, four staging checks and eight Maven tests passed, including disposable MySQL integration. The 512 MiB Docker smoke test verified health, creation and lookup. A separate loopback submission test observed two probes and one POST after simulated sleep.
+
+| Priority | Finding and required evidence |
+| --- | --- |
+| Before production | Upgraded Spring Boot to [4.2.1](https://spring.io/projects/spring-boot/) beyond the affected range of [CVE-2026-40973](https://spring.io/security/cve-2026-40973/). Scan transitive dependencies and the image separately. |
+| Before public traffic | Configure shared edge limits. Each proxy process enforces a 64 KiB streamed body cap and fixed minute windows by [Vercel client IP](https://vercel.com/docs/headers/request-headers). Limits are 45 readiness checks, 6 creations, 30 lookups, 8 logins and 60 other protected writes excluding logout. Local clients share buckets. Windows reset on instance restart. The dashboard returns 25 summaries per page. |
+| Before real data | Verify separate production credentials, TLS identity, grants, ingress allowlists, log redaction, alerts, retention and a timed restore rehearsal. Keep ADMIN_OPERATOR_IDS unset unless numeric operator IDs have been explicitly approved. Logout clears the cookie but an issued JWT remains valid until expiry. For emergency global revocation rotate JWT_SECRET across all replicas and require fresh login. |
+| Before sensitive replies | Ticket ID and email provide lookup only. Require stronger customer authentication for confidential replies. Define how support reconciles lost receipts. Add server-side idempotency before enabling write retries. |
+
+Existing controls include BCrypt cost 12, 30-minute signed tokens, secure HttpOnly SameSite cookies on hosted builds, admin origin checks, restricted proxy routes, the Render proxy key and optimistic locking on ticket updates.
+
+### Staging acceptance for the submission change
+
+1. Deploy Render first and then both existing Vercel projects from the same reviewed revision. Preserve the existing server variables. Keep both mail exclusions and leave SMTP unset.
+2. After [Render Free](https://render.com/docs/free) spins down, submit one uniquely labelled synthetic query using an example.invalid address. Avoid warming the API separately. Check that progress appears, repeated clicks are blocked and the browser sends only readiness GETs before a single creation POST.
+3. Confirm one dashboard row, then verify assignment and closure in both portals. Repeat with the backend warm. A health response only proves the process is serving HTTP.
+4. With mocked upstream responses, verify persistent unavailability sends no POST and a lost POST response preserves the draft with a duplicate warning. Never automatically resubmit. Roll back the customer deployment to the prior working Vercel build on regression. This change needs no schema migration.
+
+### Email rehearsal
+
+Keep staging mail disabled. Run `mvn -o -Dtest=TicketMailerTests test` from backend with cached dependencies. This uses a fake sender and checks the staging and Render exclusions. [Render Free blocks standard outbound SMTP ports](https://render.com/docs/free). For a later transport test, use a separate isolated runner with a disposable database and a capture-only SMTP sink that cannot relay externally. Require authenticated STARTTLS and certificate verification. Confirm exactly one receipt and one closure notice in the sink, no message on claim, no query or resolution text in mail, and successful persistence on a simulated delivery failure. Disable mail and discard synthetic messages afterward. Delivery retries and monitoring need a separate operational decision.
 
 ## 1. Validate the release candidate
 
