@@ -50,7 +50,17 @@ Each Vercel Hobby project has one enabled [rate limit](https://vercel.com/docs/v
 
 Keep `MAIL_ENABLED=false`, both staging profiles active and SMTP variables absent on Render. [Render Free blocks standard outbound SMTP ports](https://render.com/docs/free).
 
-Run `mvn -o "-Dtest=SmtpCaptureTests,TicketMailerTests,WorkflowTests" test` from backend with cached dependencies and JDK 25. The test-only SMTP listener binds to 127.0.0.1 on a random port. It uses a temporary keytool certificate and test-scoped trust, accepts STARTTLS and synthetic authentication, checks both message envelopes and exact content in memory and has no relay. No external credentials are required. Separate workflow tests check that assignment and repeat closure do not emit extra notifications. Fake-sender tests cover failure handling and staging exclusions. These tests do not establish delivery to a real mailbox, post-commit recovery or a durable retry guarantee.
+Run `mvn -o "-Dtest=SmtpCaptureTests,TicketMailerTests,WorkflowTests" test` from backend with cached dependencies and JDK 25. The test-only SMTP listener binds to 127.0.0.1 on a random port. It uses a temporary keytool certificate and test-scoped trust, accepts STARTTLS and synthetic authentication, checks both message envelopes and exact content in memory and has no relay. Spring transaction callbacks use a test transaction manager with no database. Events outside a transaction and rolled-back events produce no mail. The capture server returns a temporary 451 on the first resolution attempt. The mailer retries and the server accepts exactly one receipt and one resolution. The test runs the worker inline for deterministic assertions. Separate workflow tests check that assignment and repeat closure do not emit extra notifications. Fake-sender tests cover failure handling and staging exclusions.
+
+#### Optional hosted inbox
+
+1. Use a dedicated, empty [Mailtrap Email Sandbox](https://mailtrap.io/sandboxes) on the free plan. Leave automatic forwarding off. Avoid Live Sending and manual forwarding.
+2. Open the sandbox and choose [Integration → SMTP](https://docs.mailtrap.io/email-sandbox/setup/sandbox-smtp-integration). Check the host and use only the sandbox SMTP username and password in the masked prompts.
+3. From the repository root in Windows PowerShell run `.\staging\mailtrap.ps1` for `sandbox.smtp.mailtrap.io` or `.\staging\mailtrap.ps1 -Region EU` for `sandbox.smtp.eu.mailtrap.io`. Stop for any other host. Maven uses cached dependencies. The test connects over STARTTLS on port 2525 with synthetic addresses and a random ID. Credentials are available to the script and child processes during the run and cleared from the shell in a finally block.
+4. Allow 12 seconds between submissions. Check for **Support ticket received** and **Support ticket resolved** addressed to `tester@example.invalid` with the printed ticket ID. Confirm both contain only the ID and tracking instructions. A successful pair uses two sandbox messages. The runner waits for retries before reporting success or failure.
+5. If only the receipt arrived, refresh the inbox before retrying. To submit just the missing resolution, append `-ResolveOnly TCK-...` to the script command using the complete synthetic ID from that receipt. Keep the same region. Skip the retry if both messages arrived.
+
+This test runs from the workstation. It does not verify Render connectivity, real mailbox delivery or retry guarantees. Keep credentials out of Git, chat and hosting dashboards.
 
 ## 1. Validate the release candidate
 
@@ -92,7 +102,7 @@ Set API_BASE_URL to the HTTPS Render origin without a trailing slash or /api. Ma
 
 ### Before opening access
 - Enforce request size limits and rate limits at the edge for login, query creation and tracking. Monitor authentication failures, API latency, 5xx responses, database capacity and mail failures. Redact tokens, cookies, query bodies and personal data.
-- Keep both profiles enabled and MAIL_ENABLED=false. Both profiles exclude the ticket mailer. Render Free blocks standard SMTP ports. Use fake-sender tests here. Any future SMTP transport test needs a separate isolated test environment with capture-only delivery. Real delivery requires separate approval and verified sender configuration.
+- Keep both profiles enabled and MAIL_ENABLED=false. Both profiles exclude the ticket mailer. Render Free blocks standard SMTP ports. Use fake-sender tests here. Use the isolated SMTP capture or the optional Mailtrap sandbox above for transport tests. Real delivery requires separate approval and verified sender configuration.
 
 ## 4. Acceptance checks
 

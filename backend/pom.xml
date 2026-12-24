@@ -86,6 +86,11 @@
 					<groupId>org.springframework.boot</groupId>
 					<artifactId>spring-boot-starter-mail</artifactId>
 				</dependency>
+				<!-- Read structured SMTP reply codes from the existing transport. -->
+				<dependency>
+					<groupId>org.eclipse.angus</groupId>
+					<artifactId>angus-mail</artifactId>
+				</dependency>
 			</dependencies>
 		</profile>
 		<!-- Local offline checks only. Keep partial artifacts separate from release output. -->
@@ -106,6 +111,7 @@
 							<testExcludes>
 								<testExclude>**/TicketMailerTests.java</testExclude>
 								<testExclude>**/SmtpCaptureTests.java</testExclude>
+								<testExclude>**/MailtrapSandboxIT.java</testExclude>
 							</testExcludes>
 						</configuration>
 					</plugin>

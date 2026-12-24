@@ -7,12 +7,25 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.util.Assert;
 
 @Configuration
 @Profile("!staging & !render")
 @ConditionalOnProperty(name = "app.mail-enabled", havingValue = "true")
 public class MailConfig {
+    @Bean
+    ThreadPoolTaskExecutor mailExecutor() {
+        var executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("ticket-mail-");
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(100);
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(5);
+        return executor;
+    }
+
     @Bean
     JavaMailSenderImpl smtp(@Value("${SMTP_HOST}") String host,
                             @Value("${SMTP_PORT:587}") int port,

@@ -10,7 +10,7 @@ The Docker image also passed a local smoke test on an isolated network with MySQ
 
 **Customer submission** checks readiness on submit for up to 150 seconds. Only the read-only check retries. The form disables edits during submission, keeps the draft in memory on failure and clears it after a valid ticket receipt. Leaving the page before readiness cancels the pending write. If the POST response is lost, check with support before submitting again. The server does not deduplicate separate requests.
 
-**Free local checks** require no mail account or cloud credentials. From `backend`, run `mvn -o "-Dtest=SmtpCaptureTests,TicketMailerTests,WorkflowTests" test` with JDK 25 and cached dependencies. For a disposable database recovery check, run `./staging/restore-test.ps1` from the repository root in PowerShell with Docker Desktop running and the local MySQL 8.0 image. See [recovery and email testing](DEPLOYMENT.md#recovery-rehearsal).
+**Free local checks** require no mail account or cloud credentials. From `backend`, run `mvn -o "-Dtest=SmtpCaptureTests,TicketMailerTests,WorkflowTests" test` with JDK 25 and cached dependencies. For a disposable database recovery check, run `./staging/restore-test.ps1` from the repository root in PowerShell with Docker Desktop running and the local MySQL 8.0 image. See [recovery](DEPLOYMENT.md#recovery-rehearsal) and [email testing](DEPLOYMENT.md#email-rehearsal), including an optional Mailtrap Sandbox inbox check.
 
 ## Repository and runtime
 
@@ -93,6 +93,8 @@ The browser calls same-origin Next routes. Admin writes require matching Origin 
 
 Customers should save the random ticket ID. Old sequential IDs remain admin-only. Tracking does not prove mailbox ownership. Avoid sensitive resolution content until stronger identity checks are in place. There is one resolution per ticket, no conversation thread, reassignment UI or password reset service.
 
-Mail is best effort after transaction commit on creation and closure. The message contains the ticket ID and instructions. SMTP runs synchronously and can delay responses. A delivery failure is logged without recipient or message content. There is no durable retry queue.
+When enabled, ticket creation and closure queue a notification after commit. Two background workers handle SMTP with up to 100 waiting messages. Each message contains the ticket ID and tracking instructions. A connection failure before sending or a structured temporary SMTP rejection (4xx) allows up to two retries, after 12 and 30 seconds. Authentication failures, permanent rejections and ambiguous read timeouts stop immediately to limit duplicates.
+
+Delivery is best effort. Backoff occupies a worker and messages can arrive out of order. A full queue drops the new notification. Restarts can lose pending work. Logs record failures without recipient addresses or message bodies. Monitor queue rejection and exhausted retries before enabling delivery. Use a persistent outbox if delivery must survive restarts.
 
 See the [deployment plan](DEPLOYMENT.md) for remaining release checks and rollback.
