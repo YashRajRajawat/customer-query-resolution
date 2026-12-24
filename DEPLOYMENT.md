@@ -4,9 +4,23 @@
 
 ## Release review
 
-Scope covers the application source, deployment templates, synthetic local tests, hosted lifecycle and a post-idle submission. Historical secret exposure, cloud restoration, production access and alert delivery remain unverified.
+### Staging acceptance on 2026-12-24
 
-Both apps passed lint, TypeScript, webpack builds and npm audit. Ten frontend tests, four staging checks and eight Maven tests passed, including disposable MySQL integration. The 512 MiB Docker smoke test verified health, creation and lookup. A separate loopback submission test observed two probes and one POST after simulated sleep.
+**Passed for synthetic staging use.** [Render deployment](https://dashboard.render.com/web/srv-dclq58afngtc73df4m50/deploys/dep-dcmgl2142hec73ei44fg) went live at `fee55a3` with both `render` and `staging` active. Startup took about 101 seconds. Both Vercel staging projects showed Ready at `05d48f1`. The frontend tree is unchanged between these commits. No database migration was needed.
+
+- The API health endpoint returned `ok`. Anonymous ticket-list requests returned 403 directly and 401 via the admin proxy. Both firewall rules below were enabled. The check inspected settings without generating a burst.
+- One synthetic submission produced one dashboard row. Both portals showed Open, In Progress and Closed. Whitespace alone could not enable resolution. The saved text matched after an admin reload and a fresh customer lookup. A wrong email returned no match before and after closure.
+- The release passed 17 backend tests including two disposable MySQL checks, 14 Node tests, both frontend builds, lint and type checks. The separate Mailtrap run captured both messages from the workstation. A local SMTP server exercised a 451 rejection and successful retry. Neither test establishes real delivery from Render.
+- For a backend regression, manually redeploy the previous known-good staging commit `0b4bed4` on the same service. Preserve both profiles, leave mail disabled and check health, anonymous access and a saved test ticket. This rollback was not exercised.
+
+### Production decision
+
+Keep real customer data and production traffic off this stack. [Render Free](https://render.com/docs/free) sleeps after 15 idle minutes and Render advises against production use. [Vercel Hobby terms, section 4](https://vercel.com/legal/terms) restrict usage to personal or non-commercial projects. Establish suitable hosting and an availability target before a business launch.
+
+1. Verify a separate production database, least-privilege accounts, distinct secrets and allowed origins. Review historical credential exposure and document rotations. Check the controls in the table below.
+2. Rehearse a TiDB restore to a separate approved target, document recovery time and acceptable data loss, and test alerts for API errors, database failures and resource limits. The current health endpoint returns a constant response. Include a separate database-dependent check.
+3. Rescan the exact release artifact, review dependencies and rehearse rollback. The older local image scan below cannot certify this Render image.
+4. Decide whether launch requires email. The Docker entrypoint forces the render profile, so setting MAIL_ENABLED alone cannot enable delivery. For a mail-enabled release, design a separate production configuration, verify sender and transport access, and address loss of in-memory work on restart or queue saturation. Keep both staging exclusions intact.
 
 | Priority | Finding and required evidence |
 | --- | --- |

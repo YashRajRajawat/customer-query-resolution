@@ -2,7 +2,7 @@
 
 Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
 
-**Staging** runs on Render Free, two Vercel Hobby projects and TiDB Cloud Starter. The hosted test at `05d48f1` verified creation, assignment, customer tracking, closure and saved resolution. A separate post-idle submission showed the startup message, produced a receipt and returned OPEN on lookup. Mail stayed disabled. See the [release review](DEPLOYMENT.md#release-review) before promoting changes.
+**Staging** passed the hosted ticket lifecycle on 2026-12-24. Render runs `fee55a3`. The two Vercel projects remain at `05d48f1` with identical frontend source. The test confirmed creation, assignment, customer tracking, closure, saved resolution and rejection of a mismatched email. Hosted mail stays disabled. The separate workstation test captured both notifications in Mailtrap. See the [release review](DEPLOYMENT.md#release-review) for production blockers.
 
 **Previous local verification** included the full backend suite, both frontend builds and a local HTTP smoke test covering submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
 
