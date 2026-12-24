@@ -68,11 +68,12 @@ class WorkflowTests {
         assertThrows(ResponseStatusException.class, () -> service.track(id, "other@example.invalid"));
         assertEquals(TicketStatus.OPEN, service.track(id, request.getEmail()).status());
         service.update(id, 1L, false, null);
+        assertEquals(List.of(new TicketNotice(request.getEmail(), id, false)), events);
         assertThrows(ResponseStatusException.class, () -> service.update(id, 2L, true, "No"));
         service.update(id, 1L, true, "Done");
         assertEquals("Done", service.track(id, request.getEmail()).resolution());
         assertThrows(ResponseStatusException.class, () -> service.update(id, 1L, true, "Again"));
-        assertTrue(events.contains(new TicketNotice(request.getEmail(), id, false)));
-        assertTrue(events.contains(new TicketNotice(request.getEmail(), id, true)));
+        assertEquals(List.of(new TicketNotice(request.getEmail(), id, false),
+            new TicketNotice(request.getEmail(), id, true)), events);
     }
 }

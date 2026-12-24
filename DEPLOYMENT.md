@@ -4,18 +4,30 @@
 
 ## Release review
 
-Scope covers the application source, deployment templates, synthetic local tests and the previous hosted lifecycle test. Live account policies, historical secret exposure, backup restoration and the complete dependency graph remain unverified.
+Scope covers the application source, deployment templates, synthetic local tests, hosted lifecycle and a post-idle submission. Historical secret exposure, cloud restoration, production access and alert delivery remain unverified.
 
 Both apps passed lint, TypeScript, webpack builds and npm audit. Ten frontend tests, four staging checks and eight Maven tests passed, including disposable MySQL integration. The 512 MiB Docker smoke test verified health, creation and lookup. A separate loopback submission test observed two probes and one POST after simulated sleep.
 
 | Priority | Finding and required evidence |
 | --- | --- |
-| Before production | Upgraded Spring Boot to [4.2.1](https://spring.io/projects/spring-boot/) beyond the affected range of [CVE-2026-40973](https://spring.io/security/cve-2026-40973/). Scan transitive dependencies and the image separately. |
-| Before public traffic | Configure shared edge limits. Each proxy process enforces a 64 KiB streamed body cap and fixed minute windows by [Vercel client IP](https://vercel.com/docs/headers/request-headers). Limits are 45 readiness checks, 6 creations, 30 lookups, 8 logins and 60 other protected writes excluding logout. Local clients share buckets. Windows reset on instance restart. The dashboard returns 25 summaries per page. |
+| Before production | Spring Boot [4.2.1](https://spring.io/projects/spring-boot/) is beyond the affected range of [CVE-2026-40973](https://spring.io/security/cve-2026-40973/). Review remaining Ubuntu findings and rescan the exact release artifact. |
+| Before public traffic | Review global abuse protection. Each proxy process enforces a 64 KiB streamed body cap and fixed minute windows by [Vercel client IP](https://vercel.com/docs/headers/request-headers). Limits are 45 readiness checks, 6 creations, 30 lookups, 8 logins and 60 other protected writes excluding logout. Local clients share buckets. Windows reset on instance restart. The dashboard returns 25 summaries per page. |
 | Before real data | Verify separate production credentials, TLS identity, grants, ingress allowlists, log redaction, alerts, retention and a timed restore rehearsal. Keep ADMIN_OPERATOR_IDS unset unless numeric operator IDs have been explicitly approved. Logout clears the cookie but an issued JWT remains valid until expiry. For emergency global revocation rotate JWT_SECRET across all replicas and require fresh login. |
 | Before sensitive replies | Ticket ID and email provide lookup only. Require stronger customer authentication for confidential replies. Define how support reconciles lost receipts. Add server-side idempotency before enabling write retries. |
 
 Existing controls include BCrypt cost 12, 30-minute signed tokens, secure HttpOnly SameSite cookies on hosted builds, admin origin checks, restricted proxy routes, the Render proxy key and optimistic locking on ticket updates.
+
+### Runtime image scans, 2026-12-24
+
+| Local image | Critical | High | Medium | Low |
+| --- | ---: | ---: | ---: | ---: |
+| Previous `154475641dae` | 0 | 3 | 52 | 5 |
+| Patched `951e53ddf364` | 0 | 0 | 37 | 5 |
+
+Trivy inventoried 108 Ubuntu and 84 Java packages in the patched runtime. All remaining findings were Ubuntu packages without a listed fixed version at scan time. Rebuild with refreshed base layers and rescan as fixes become available. The local report is ignored at `backend/target/review-trivy.json` until the next clean build. Render builds independently. This check excludes build-only dependencies.
+
+- The Dockerfile upgrades Ubuntu runtime packages and enforces [USN-9867-1](https://ubuntu.com/security/notices/USN-9867-1) minimums for login and passwd.
+- [Auth0 java-jwt 4.6.2](https://github.com/auth0/java-jwt) replaces the affected [JJWT dependency](https://www.cve.org/CVERecord?id=CVE-2026-142242). Keep the same Base64 JWT_SECRET. The server selects HS256, HS384 or HS512 using the existing key length, verifies the issuer, checks timestamps and only accepts positive numeric admin IDs. No schema change is required.
 
 ### Staging acceptance for the submission change
 
@@ -24,15 +36,27 @@ Existing controls include BCrypt cost 12, 30-minute signed tokens, secure HttpOn
 3. Confirm one dashboard row, then verify assignment and closure in both portals. Repeat with the backend warm. A health response only proves the process is serving HTTP.
 4. With mocked upstream responses, verify persistent unavailability sends no POST and a lost POST response preserves the draft with a duplicate warning. Never automatically resubmit. Roll back the customer deployment to the prior working Vercel build on regression. This change needs no schema migration.
 
+### Staging firewall
+
+Each Vercel Hobby project has one enabled [rate limit](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting). Both use the IP address, a fixed 60-second window and HTTP 429. The web rule matches POST exactly at `/api/query` (6 requests). The admin rule matches POST exactly at `/api/admin/login` (8 requests). These settings are external to Git. Counters are regional. Probes and status lookups retain the application limits. Inspect Firewall → Rules before rolling out another environment. Check traffic and shared-IP false positives before adjusting limits.
+
+### Recovery rehearsal
+
+1. In TiDB Cloud select the staging instance, then Data → Backup. Check for a recent Succeeded snapshot and its expiration in UTC. Free MySQL-compatible Starter [retains automatic backups for one day](https://docs.pingcap.com/tidbcloud/backup-and-restore-serverless/). The console showed a successful snapshot from 2026-12-23 18:00:30 UTC, expiring 24 hours later. Always check the current snapshot before maintenance.
+2. From the repository root run `./staging/restore-test.ps1` with PowerShell and a cached Docker `mysql:8.0` image. It starts a network-disabled disposable container, creates synthetic records, dumps one schema into another, verifies the linked ticket and checks the tables. The local run passed all three table checks and took 1.924 seconds for the small dump and restore. It does not prove TiDB recovery time.
+3. A cloud restore requires a separate target instance and approval. Check quota, price and network policy before creating anything. Never switch the application to a rehearsal target. Compare schema, row counts, ticket ownership, resolution and access grants. Record elapsed time and potential data loss before approving a recovery plan.
+
 ### Email rehearsal
 
-Keep staging mail disabled. Run `mvn -o -Dtest=TicketMailerTests test` from backend with cached dependencies. This uses a fake sender and checks the staging and Render exclusions. [Render Free blocks standard outbound SMTP ports](https://render.com/docs/free). For a later transport test, use a separate isolated runner with a disposable database and a capture-only SMTP sink that cannot relay externally. Require authenticated STARTTLS and certificate verification. Confirm exactly one receipt and one closure notice in the sink, no message on claim, no query or resolution text in mail, and successful persistence on a simulated delivery failure. Disable mail and discard synthetic messages afterward. Delivery retries and monitoring need a separate operational decision.
+Keep `MAIL_ENABLED=false`, both staging profiles active and SMTP variables absent on Render. [Render Free blocks standard outbound SMTP ports](https://render.com/docs/free).
+
+Run `mvn -o "-Dtest=SmtpCaptureTests,TicketMailerTests,WorkflowTests" test` from backend with cached dependencies and JDK 25. The test-only SMTP listener binds to 127.0.0.1 on a random port. It uses a temporary keytool certificate and test-scoped trust, accepts STARTTLS and synthetic authentication, checks both message envelopes and exact content in memory and has no relay. No external credentials are required. Separate workflow tests check that assignment and repeat closure do not emit extra notifications. Fake-sender tests cover failure handling and staging exclusions. These tests do not establish delivery to a real mailbox, post-commit recovery or a durable retry guarantee.
 
 ## 1. Validate the release candidate
 
 - Check the release diff for sensitive data. Rotate any previously tracked database passwords and review repository history with the owner.
 - Both apps pin Next.js 16.5.3, which includes the [December security fixes](https://nextjs.org/blog/december-2026-security-release), and React 19.3.1. Recheck current advisories and run `npm audit` in each app before release. ESLint 9 is out of support. Upgrade the lint plugins and ESLint together when their peer requirements allow it.
-- Run the full Maven verification in the [README](README.md) with the isolated database test enabled. Confirm eight tests pass, including the Render access checks and fake mail sender. Never publish a core-only build.
+- Run the full Maven verification in the [README](README.md) with the isolated database tests enabled. The security update passed all 13 tests, including the loopback SMTP capture, signing policy, session validation and both MySQL tests. Never publish a core-only build.
 - Run `node --test staging/check.test.mjs frontend/tests/proxy.test.cjs` from the repository root. Use the [staging templates](staging/README.md) with synthetic values to rehearse configuration.
 - Validate the image on an isolated Docker runner with `docker build -t support-api:check backend`. The build uses Java 25 and the Maven wrapper. It downloads build dependencies and runs tests without the opt-in database suite. Keep application secrets out of Docker build arguments. The runtime runs as UID 10001. Check startup under the free plan's memory limit before accepting traffic.
 - Build both Next apps from separate lockfiles on a clean runner. Verify dependency advisories before release. Record the exact revision and immutable artifact versions.

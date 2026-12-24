@@ -2,19 +2,21 @@
 
 Customers submit a support request and check its status. Admins claim tickets and record a resolution. Two independent Next.js servers forward requests to one Spring Boot API backed by MySQL.
 
-**Staging** runs on Render Free, two Vercel Hobby projects and TiDB Cloud Starter. The hosted test at `ac5da68` verified creation, admin sign-in, assignment, customer tracking, closure, saved resolution and rejection of a mismatched email. One earlier cold-start attempt produced no receipt and no corresponding dashboard row. Mail stayed disabled. See the [release review](DEPLOYMENT.md#release-review) before promoting changes.
+**Staging** runs on Render Free, two Vercel Hobby projects and TiDB Cloud Starter. The hosted test at `05d48f1` verified creation, assignment, customer tracking, closure and saved resolution. A separate post-idle submission showed the startup message, produced a receipt and returned OPEN on lookup. Mail stayed disabled. See the [release review](DEPLOYMENT.md#release-review) before promoting changes.
 
 **Previous local verification** included the full backend suite, both frontend builds and a local HTTP smoke test covering submission, login, assignment, resolution, tracking and logout through the two Next servers, the packaged Spring Boot API and disposable MySQL 8.0.42. Both SQL scripts passed separate smoke tests, including an upgrade from a minimal legacy schema.
 
 The Docker image also passed a local smoke test on an isolated network with MySQL 8.0, synthetic records, a 512 MiB memory limit and UID 10001. The test verified a custom port, health, proxy key enforcement, admin authentication, submission, assignment, resolution and status lookup. Mail was disabled. The Docker build skips the two database tests, which ran separately in the local Maven suite.
 
-**Customer submission** now checks readiness on submit for up to 150 seconds. Only the read-only check retries. The form disables edits during submission, keeps the draft in memory on failure and clears it after a valid ticket receipt. Leaving the page before readiness cancels the pending write. If the POST response is lost, check with support before submitting again. The server does not deduplicate separate requests. The hosted cold-start retest is pending.
+**Customer submission** checks readiness on submit for up to 150 seconds. Only the read-only check retries. The form disables edits during submission, keeps the draft in memory on failure and clears it after a valid ticket receipt. Leaving the page before readiness cancels the pending write. If the POST response is lost, check with support before submitting again. The server does not deduplicate separate requests.
+
+**Free local checks** require no mail account or cloud credentials. From `backend`, run `mvn -o "-Dtest=SmtpCaptureTests,TicketMailerTests,WorkflowTests" test` with JDK 25 and cached dependencies. For a disposable database recovery check, run `./staging/restore-test.ps1` from the repository root in PowerShell with Docker Desktop running and the local MySQL 8.0 image. See [recovery and email testing](DEPLOYMENT.md#recovery-rehearsal).
 
 ## Repository and runtime
 
 | Location | Purpose | Requirements |
 | --- | --- | --- |
-| `backend` | Spring Boot 4.2.1, JPA, Spring Security, JJWT 0.12.6 | JDK 25 for Maven and runtime. Tested with Maven 3.9.12. Wrapper targets 3.9.14. |
+| `backend` | Spring Boot 4.2.1, JPA, Spring Security, Auth0 java-jwt 4.6.2 | JDK 25 for Maven and runtime. Tested with Maven 3.9.12. Wrapper targets 3.9.14. |
 | `backend/db` | Manual SQL scripts | Target MySQL 8 with InnoDB and utf8mb4. Validate against the actual server before rollout. |
 | `frontend/apps/web` | Customer site on port 3000 | Next.js 16.5.3, React 19.3.1, npm |
 | `frontend/apps/admin` | Admin site on port 3001 | Same versions, separate lockfile |
